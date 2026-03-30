@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "music_daemon"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "click>=8.1",
+    "rich>=13.0",
+    "textual>=0.50",
+    "mutagen>=1.47",
+    "yt-dlp>=2024.1",
+    "pyyaml>=6.0",
+    "peewee>=3.17",
+]
+
+[project.optional-dependencies]
+analyze = [
+    "librosa>=0.10",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov",
+]
+
+[project.scripts]
+music_daemon = "music_daemon.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
