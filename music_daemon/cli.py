@@ -199,10 +199,11 @@ def discogs_group() -> None:
 
 @discogs_group.command("match")
 @click.option("--limit", type=click.IntRange(1), help="Search at most this many new songs.")
+@click.option("--retry-none", is_flag=True, help="Search again the songs found nowhere.")
 @click.pass_context
-def discogs_match(ctx: click.Context, limit: int | None) -> None:
+def discogs_match(ctx: click.Context, limit: int | None, retry_none: bool) -> None:
     """Find each song's master and its cheapest vinyl pressings (reads Discogs only)."""
-    ctx.exit(discogs.match(ctx.obj["config"], limit))
+    ctx.exit(discogs.match(ctx.obj["config"], limit, retry_none))
 
 
 @discogs_group.command("review")

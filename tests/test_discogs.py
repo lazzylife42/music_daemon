@@ -86,6 +86,27 @@ def test_groups_and_pick():
     assert dg.pick_group(two, "Into the Groove") == ("ambiguous", None)
 
 
+def test_search_drops_apostrophes_and_retry_none(lib, make_config, monkeypatch):
+    xml = lib / "rekordbox.xml"
+    xml.write_text(XML.replace('Name="Chord Memory" Artist="Ian Pooley"',
+                               'Name="I&apos;m Lonely" Artist="Hollis P. Monroe"'), encoding="utf-8")
+    rb.import_xml(xml)
+    fake = FakeDiscogs()
+    monkeypatch.setattr(dg, "client_from_config", lambda config: fake)
+    config = make_config(lib, rekordbox={"xml_path": str(xml)}, discogs={"playlists": ["House"]})
+    seen = []
+    base = fake.get
+    fake.get = lambda path, **p: (seen.append(p.get("track")), base(path, **p))[1]
+    dg.match(config)
+    assert "Im Lonely" in seen and "I'm Lonely" not in seen
+    assert db.DiscogsMatch.select().where(db.DiscogsMatch.status == "none").count() == 1
+    seen.clear()
+    dg.match(config)
+    assert "Im Lonely" not in seen  # none is kept
+    dg.match(config, retry_none=True)
+    assert "Im Lonely" in seen
+
+
 def test_parse_discogs_url():
     assert dg.parse_discogs_url("https://www.discogs.com/fr/master/703667-Cajmere-Midnight")["id"] == 703667
     assert dg.parse_discogs_url("https://www.discogs.com/release/42-X")["kind"] == "release"

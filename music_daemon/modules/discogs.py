@@ -191,7 +191,7 @@ def target_songs(config: dict) -> list[db.Song]:
 def search(client: DiscogsClient, song: db.Song) -> list[dict]:
     """Groups holding the song: masters first, then vinyl releases (many 12" have no master).
     Each is tried with the full title, then without its brackets (catalog numbers, credits)."""
-    artist, track = search_terms(song.artist, song.title)
+    artist, track = (re.sub(r"['’`]", "", t) for t in search_terms(song.artist, song.title))
     bare = re.sub(r"\s*[(\[].*$", "", track).strip()
     for title in dict.fromkeys(t for t in (track, bare) if t):
         for extra in ({"type": "master"}, {"type": "release", "format": "Vinyl"}):
@@ -241,7 +241,7 @@ def store_candidates(match: db.DiscogsMatch, best: list[Price]) -> None:
         match.save()
 
 
-def match(config: dict, limit: int | None = None) -> int:
+def match(config: dict, limit: int | None = None, retry_none: bool = False) -> int:
     """Look the playlist songs up, then price the pressings of each matched master.
 
     Writes the local database only (Discogs is read). Each song is saved as soon as it is
@@ -250,6 +250,9 @@ def match(config: dict, limit: int | None = None) -> int:
     client = client_from_config(config)
     n_best = config["discogs"]["max_candidates"]
     songs = target_songs(config)
+    if retry_none:  # after a search fix: look the songs found nowhere up again
+        gone = db.DiscogsMatch.delete().where(db.DiscogsMatch.status == "none").execute()
+        logger.info("Searching again %d song(s) found nowhere", gone)
     known = {m.song_id for m in db.DiscogsMatch.select(db.DiscogsMatch.song)}
     todo = [s for s in songs if s.id not in known][:limit]
     logger.info("Discogs: %d playlist song(s), %d to search", len(songs), len(todo))
