@@ -19,6 +19,7 @@ dependencies = [
 [project.optional-dependencies]
 analyze = [
     "librosa>=0.10",
+    "numpy>=1.26",  # spectral cutoff
 ]
 dev = [
     "pytest>=8.0",

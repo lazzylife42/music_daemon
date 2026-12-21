@@ -27,10 +27,6 @@ DEFAULTS = {
     "rekordbox": {
         "xml_path": None,
     },
-    "scanner": {
-        "fuzzy_threshold": 0.82,
-        "duplicate_strategy": "metadata_then_fuzzy",
-    },
     "analyzer": {
         "bpm": True,
         "key": True,

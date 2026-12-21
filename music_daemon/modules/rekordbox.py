@@ -4,15 +4,25 @@ import logging
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote, unquote, urlparse
 
+from mutagen import File as MutagenFile
 from peewee import chunked
 
 from music_daemon import db
-from music_daemon.utils.tags import song_key, strip_original_mix
+from music_daemon.modules.downloader import playlist_files
+from music_daemon.modules.scanner import PLAYLISTS_DIR
+from music_daemon.utils.tags import ID_IN_NAME, nfc, song_key, strip_original_mix
 
 logger = logging.getLogger(__name__)
 
 RATING_STEP = 51  # Rekordbox stores 0-5 stars as 0, 51, 102, 153, 204, 255
+REKORDBOX_XML_NAME = "rekordbox_yt.xml"
+REKORDBOX_FOLDER = "YT Sync"
+KIND_BY_EXT = {
+    ".mp3": "MP3 File", ".m4a": "M4A File", ".flac": "FLAC File", ".wav": "WAV File",
+    ".aiff": "AIFF File", ".aif": "AIFF File", ".ogg": "OGG File", ".opus": "OPUS File",
+}
 
 
 @dataclass
@@ -121,3 +131,122 @@ def import_xml(xml_path: str | Path) -> dict[str, int]:
     }
     logger.info("Rekordbox import from %s: %s", xml_path, stats)
     return stats
+
+
+# --------------------------------------------------------------------------- #
+# File paths known to Rekordbox, and the YouTube playlists export
+# --------------------------------------------------------------------------- #
+def load_rekordbox_ids(xml_path: str | Path) -> dict[str, str]:
+    """{absolute NFC file path: TrackID} for every track of a Rekordbox XML export."""
+    ids: dict[str, str] = {}
+    try:
+        for _event, elem in ET.iterparse(xml_path, events=("end",)):
+            if elem.tag == "TRACK":
+                location = elem.get("Location")
+                if location:
+                    ids[nfc(unquote(urlparse(location).path))] = elem.get("TrackID", "")
+                elem.clear()
+    except (ET.ParseError, OSError) as exc:
+        raise ValueError(f"Cannot read Rekordbox XML {xml_path}: {exc}") from exc
+    if not ids:
+        raise ValueError(f"No track location found in Rekordbox XML: {xml_path}")
+    return ids
+
+
+def load_rekordbox_paths(xml_path: str | Path | None) -> frozenset[str]:
+    """Files referenced in Rekordbox (never pruned, preferred as best copy). Empty without XML."""
+    return frozenset(load_rekordbox_ids(xml_path)) if xml_path else frozenset()
+
+
+def rekordbox_track(path: Path, track_id: str) -> dict[str, str]:
+    """TRACK attributes for the XML: tags and stream info read from the file."""
+    title = artist = album = ""
+    seconds = bitrate = rate = 0
+    try:
+        audio = MutagenFile(path, easy=True)
+        if audio is not None:
+            if audio.tags:
+                title = (audio.tags.get("title") or [""])[0]
+                artist = (audio.tags.get("artist") or [""])[0]
+                album = (audio.tags.get("album") or [""])[0]
+            seconds = int(getattr(audio.info, "length", 0) or 0)
+            bitrate = int(getattr(audio.info, "bitrate", 0) or 0) // 1000
+            rate = int(getattr(audio.info, "sample_rate", 0) or 0)
+    except Exception as exc:  # unreadable tags must not stop the export
+        logger.debug("Cannot read tags of %s: %s", path, exc)
+    return {
+        "TrackID": track_id,
+        "Name": title or ID_IN_NAME.sub("", path.stem).strip(),
+        "Artist": artist,
+        "Album": album,
+        "Kind": KIND_BY_EXT.get(path.suffix.lower(), "Audio File"),
+        "Size": str(path.stat().st_size),
+        "TotalTime": str(seconds),
+        "BitRate": str(bitrate),
+        "SampleRate": str(rate),
+        "Location": "file://localhost" + quote(nfc(path), safe="/()!"),
+    }
+
+
+def write_rekordbox_xml(dest: Path, tracks: list[dict[str, str]],
+                        playlists: list[tuple[str, list[str]]]) -> None:
+    root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
+    ET.SubElement(root, "PRODUCT", Name="rekordbox", Version="7.2.19", Company="AlphaTheta")
+    collection = ET.SubElement(root, "COLLECTION", Entries=str(len(tracks)))
+    for attrs in tracks:
+        ET.SubElement(collection, "TRACK", attrs)
+    top = ET.SubElement(ET.SubElement(root, "PLAYLISTS"), "NODE", Type="0", Name="ROOT", Count="1")
+    folder = ET.SubElement(top, "NODE", Type="0", Name=REKORDBOX_FOLDER, Count=str(len(playlists)))
+    for name, track_ids in playlists:
+        node = ET.SubElement(folder, "NODE", Name=name, Type="1", KeyType="0",
+                             Entries=str(len(track_ids)))
+        for track_id in track_ids:
+            ET.SubElement(node, "TRACK", Key=track_id)
+    ET.indent(root)
+    tmp = dest.with_suffix(".tmp")
+    ET.ElementTree(root).write(tmp, encoding="utf-8", xml_declaration=True)
+    tmp.replace(dest)
+
+
+def export_xml(config: dict, dry_run: bool) -> int:
+    """Every synced playlist as a Rekordbox XML; tracks known to Rekordbox keep their ID.
+    Exit code: 0 ok, 2 nothing synced yet."""
+    xml_path = config["rekordbox"]["xml_path"]
+    known = load_rekordbox_ids(xml_path) if xml_path else {}
+    numeric = [int(v) for v in known.values() if v.isdigit()]
+    next_id = max(numeric, default=0) + 1
+    ids: dict[str, str] = {}
+    tracks: list[dict[str, str]] = []
+    playlists: list[tuple[str, list[str]]] = []
+    reused = 0
+    rows = list(db.Playlist.select().order_by(db.Playlist.name))
+    if not rows:
+        logger.error("No playlist in the DB yet: run a sync first")
+        return 2
+    for row in rows:
+        keys: list[str] = []
+        for path in playlist_files(row.playlist_id):
+            if not path.exists():
+                continue
+            key = nfc(path)
+            if key not in ids:
+                if known.get(key):
+                    ids[key] = known[key]
+                    reused += 1
+                else:
+                    ids[key] = str(next_id)
+                    next_id += 1
+                tracks.append(rekordbox_track(path, ids[key]))
+            keys.append(ids[key])
+        playlists.append((row.name, keys))
+        logger.info("Playlist '%s': %d track(s)", row.name, len(keys))
+    logger.info("%d playlist(s), %d distinct track(s): %d already in your Rekordbox, %d new",
+                len(playlists), len(tracks), reused, len(tracks) - reused)
+    dest = Path(config["library"]["path"]) / PLAYLISTS_DIR / REKORDBOX_XML_NAME
+    if dry_run:
+        logger.info("Dry run: %s not written", dest)
+        return 0
+    dest.parent.mkdir(exist_ok=True)
+    write_rekordbox_xml(dest, tracks, playlists)
+    logger.info("Wrote %s", dest)
+    return 0

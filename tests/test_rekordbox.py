@@ -95,3 +95,62 @@ def test_real_export(tmp_path):
     assert len(tracks) == 2631
     assert 2500 < len(songs) <= 2616
     assert sum(s.play_count for s in songs) == sum(t.play_count for t in tracks)
+
+
+# --------------------------------------------------------------------------- #
+# Paths known to Rekordbox, XML export of the YouTube playlists (dj_sync tests 15, 18)
+# --------------------------------------------------------------------------- #
+def test_load_rekordbox_paths(tmp_path):
+    from tests.conftest import D_ID
+    xml = tmp_path / "rb.xml"
+    xml.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?><DJ_PLAYLISTS><COLLECTION Entries="1">'
+        f'<TRACK TrackID="1" Location="file://localhost{tmp_path}/old%20pool/Song%20%5B{D_ID}%5D.wav"/>'
+        '</COLLECTION><PLAYLISTS><NODE Type="1" Name="p"><TRACK Key="1"/></NODE></PLAYLISTS></DJ_PLAYLISTS>',
+        encoding="utf-8",
+    )
+    assert rb.load_rekordbox_paths(xml) == frozenset({f"{tmp_path}/old pool/Song [{D_ID}].wav"})
+    assert rb.load_rekordbox_paths(None) == frozenset()
+    for text in ("<DJ_PLAYLISTS>", "<DJ_PLAYLISTS><COLLECTION/></DJ_PLAYLISTS>"):
+        xml.write_text(text, encoding="utf-8")
+        with pytest.raises(ValueError):
+            rb.load_rekordbox_paths(xml)
+
+
+def test_export_keeps_known_ids(lib, make_config, youtube):
+    import xml.etree.ElementTree as ET
+
+    from music_daemon.modules import downloader as dl
+    from music_daemon.modules.scanner import PLAYLISTS_DIR
+    from tests.conftest import A, N, URL, make_wav
+
+    youtube.entries = [dl.Entry(N, "New Song", "chanN", 200), dl.Entry(A, "Song A", "chanA", 200)]
+    song_a = lib / "old pool" / f"Song A [{A}].wav"
+    make_wav(song_a, 8000)
+    known = lib / "rb.xml"
+    known.write_text(
+        '<DJ_PLAYLISTS><COLLECTION><TRACK TrackID="42" Location="file://localhost'
+        + str(song_a).replace(" ", "%20").replace("[", "%5B").replace("]", "%5D")
+        + '"/></COLLECTION></DJ_PLAYLISTS>',
+        encoding="utf-8",
+    )
+    cfg = make_config(lib, sync={"playlists": [URL]}, rekordbox={"xml_path": str(known)})
+    assert rb.export_xml(cfg, dry_run=False) == 2  # nothing synced yet: refuses
+    assert dl.sync(cfg, rb.load_rekordbox_paths(known), [], False, False, False) == 0
+    dest = lib / PLAYLISTS_DIR / rb.REKORDBOX_XML_NAME
+    assert rb.export_xml(cfg, dry_run=True) == 0 and not dest.exists()
+    assert rb.export_xml(cfg, dry_run=False) == 0
+    root = ET.parse(dest).getroot()
+    entries = root.findall("./COLLECTION/TRACK")
+    assert len(entries) == 2 and root.find("./COLLECTION").get("Entries") == "2"
+    by_name = {e.get("Name"): e for e in entries}
+    assert by_name["Song A"].get("TrackID") == "42"  # known id reused
+    assert by_name["New Song"].get("TrackID") == "43"
+    location = by_name["New Song"].get("Location")
+    assert location.startswith("file://localhost/") and " " not in location
+    folder = root.find("./PLAYLISTS/NODE/NODE")
+    assert folder.get("Name") == rb.REKORDBOX_FOLDER and folder.get("Type") == "0"
+    nodes = folder.findall("NODE")
+    assert len(nodes) == 1 and nodes[0].get("Type") == "1" and nodes[0].get("Entries") == "2"
+    assert [k.get("Key") for k in nodes[0].findall("TRACK")] == ["43", "42"]
+    assert rb.load_rekordbox_ids(dest)[str(lib / "_tracks" / f"New Song [{N}].wav")] == "43"

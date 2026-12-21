@@ -48,6 +48,7 @@ class File(BaseModel):
     bitrate = IntegerField()
     title_keys = TextField()  # JSON list of normalized titles
     cutoff_hz = IntegerField(null=True)  # NULL = not analyzed, 0 = analysis failed
+    fingerprint = TextField(null=True)  # chromaprint raw, base64 uint32; NULL = not done, "" = failed
     artist_key = TextField(null=True)
     tag_title_key = TextField(null=True)
     duration = FloatField(null=True)
