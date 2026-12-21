@@ -273,3 +273,32 @@ def test_old_matches_are_redone_but_reviewed_links_and_owned_stay(setup):
     dg.match(config)
     m = db.DiscogsMatch.get(db.DiscogsMatch.song == chord)
     assert m.status == "owned" and not list(m.candidates)
+
+
+def test_web_review_api(setup):
+    import json
+    from music_daemon.modules.review_web import Review
+    config, fake = setup
+    chord = db.Song.get(db.Song.title == "Chord Memory")
+    poison = db.Song.get(db.Song.title == "Bell Biv DeVoe - Poison")
+    a = db.DiscogsMatch.create(song=chord, status="ambiguous")
+    n = db.DiscogsMatch.create(song=poison, status="none")
+    review = Review(fake, 2)
+
+    status, queue = review.handle("GET", "/api/queue")
+    assert status == 200 and [q["id"] for q in queue] == [a.id, n.id]  # ambiguous first
+    status, opts = review.handle("GET", f"/api/options/{a.id}")
+    assert [o["url"] for o in opts] == ["https://www.discogs.com/master/10", "https://www.discogs.com/master/11"]
+    assert review.handle("GET", f"/api/options/{n.id}") == (200, [])  # none: not searched again
+
+    assert review.handle("POST", f"/api/choose/{a.id}", b'{"pick": 7}')[0] == 400
+    assert review.handle("POST", f"/api/choose/{a.id}", b"[1]")[0] == 400
+    assert review.handle("POST", f"/api/choose/{n.id}", b'{"link": "nope"}')[0] == 400
+    assert review.handle("POST", "/api/choose/999", b'{"none": true}')[0] == 400
+    assert review.handle("POST", f"/api/choose/{a.id}", b'{"pick": 0}') == (200, {"status": "matched", "prices": [8.5, 12.0]})
+    status, body = review.handle("POST", f"/api/choose/{n.id}",
+                                 json.dumps({"link": "https://www.discogs.com/fr/release/201-Poison"}).encode())
+    assert (status, body["prices"]) == (200, [4.0])
+    assert review.handle("POST", f"/api/choose/{n.id}", b'{"none": true}')[0] == 400  # done already
+    assert review.handle("GET", "/api/queue") == (200, [])
+    assert review.handle("GET", "/nope")[0] == 404
