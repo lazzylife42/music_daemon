@@ -188,17 +188,31 @@ def target_songs(config: dict) -> list[db.Song]:
     return songs
 
 
+def query_variants(artist: str, title: str) -> list[tuple[str, str]]:
+    """(artist, track) to try in turn: the tags as they are, then the fixes YouTube tags need:
+    a channel name as artist with "Artist - Title" in the title, or the two fields swapped."""
+    variants = [search_terms(artist, title)]
+    parts = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
+    if len(parts) == 2:
+        variants.append(search_terms(*parts))
+    variants.append(search_terms(title, artist))
+    # Discogs finds nothing for "I'm Lonely" and the master for "Im Lonely"
+    clean = [tuple(re.sub(r"['’`]", "", x) for x in v) for v in variants]
+    return list(dict.fromkeys(v for v in clean if all(v)))
+
+
 def search(client: DiscogsClient, song: db.Song) -> list[dict]:
     """Groups holding the song: masters first, then vinyl releases (many 12" have no master).
-    Each is tried with the full title, then without its brackets (catalog numbers, credits)."""
-    artist, track = (re.sub(r"['’`]", "", t) for t in search_terms(song.artist, song.title))
-    bare = re.sub(r"\s*[(\[].*$", "", track).strip()
-    for title in dict.fromkeys(t for t in (track, bare) if t):
-        for extra in ({"type": "master"}, {"type": "release", "format": "Vinyl"}):
-            found = groups(client.get("/database/search", artist=artist, track=title,
-                                      per_page=25, **extra).get("results", []))
-            if found:
-                return found
+    Each variant is tried with the full title, then without its brackets (catalog numbers,
+    credits)."""
+    for artist, track in query_variants(song.artist, song.title):
+        bare = re.sub(r"\s*[(\[].*$", "", track).strip()
+        for title in dict.fromkeys(t for t in (track, bare) if t):
+            for extra in ({"type": "master"}, {"type": "release", "format": "Vinyl"}):
+                found = groups(client.get("/database/search", artist=artist, track=title,
+                                          per_page=25, **extra).get("results", []))
+                if found:
+                    return found
     return []
 
 

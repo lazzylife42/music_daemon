@@ -107,6 +107,14 @@ def test_search_drops_apostrophes_and_retry_none(lib, make_config, monkeypatch):
     assert "Im Lonely" in seen
 
 
+def test_query_variants_fix_youtube_tags():
+    assert dg.query_variants("QUONDAM", "Wagon Christ - Hello") == [
+        ("QUONDAM", "Wagon Christ - Hello"), ("Wagon Christ", "Hello"), ("Wagon Christ - Hello", "QUONDAM")]
+    assert ("Pep-Pill", "Rythmystic") in dg.query_variants("Cristian M.", "Pep-Pill – Rythmystic")
+    assert dg.query_variants("Good Life", "Inner City")[1] == ("Inner City", "Good Life")
+    assert dg.query_variants("Hollis P. Monroe", "I'm Lonely")[0] == ("Hollis P. Monroe", "Im Lonely")
+
+
 def test_parse_discogs_url():
     assert dg.parse_discogs_url("https://www.discogs.com/fr/master/703667-Cajmere-Midnight")["id"] == 703667
     assert dg.parse_discogs_url("https://www.discogs.com/release/42-X")["kind"] == "release"
