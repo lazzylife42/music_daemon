@@ -67,7 +67,7 @@ class YtTrack(BaseModel):
     path = TextField(null=True)
     bitrate = IntegerField(null=True)
     status = CharField(default="pending")
-    origin = CharField(null=True)  # library | download | fuzzy
+    origin = CharField(null=True)  # library | download (fuzzy: dj_sync link, released by sync)
     attempts = IntegerField(default=0)
     last_error = TextField(null=True)
     first_seen = CharField()
@@ -76,6 +76,7 @@ class YtTrack(BaseModel):
     source_codec = CharField(null=True)
     source_format = CharField(null=True)
     cutoff_hz = IntegerField(null=True)
+    reviewed_at = CharField(null=True)  # set by review: "no local copy" answers are not asked again
 
     class Meta:
         table_name = "tracks"

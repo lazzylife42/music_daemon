@@ -1,12 +1,7 @@
 # music_daemon/modules/downloader.py
 """YouTube playlists -> library: fetch, download missing tracks, link files, write m3u8."""
 import logging
-import os
-import shutil
-import tempfile
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -119,17 +114,11 @@ def link_track(video_id: str, f: AudioFile) -> None:
      }).execute())
 
 
-def link_fuzzy(video_id: str, f: AudioFile) -> None:
-    """Use a local file whose title is close to an unavailable track (flagged origin 'fuzzy')."""
-    (db.YtTrack.update(path=str(f.path), bitrate=f.bitrate, cutoff_hz=f.cutoff_hz, status="ok",
-                       origin="fuzzy", last_error=None)
-     .where(db.YtTrack.video_id == video_id).execute())
-
-
-def fuzzy_ids() -> set[str]:
-    rows = db.YtTrack.select(db.YtTrack.video_id).where(
-        (db.YtTrack.origin == "fuzzy") & (db.YtTrack.status == "ok"))
-    return {r.video_id for r in rows}
+def release_fuzzy_links() -> int:
+    """dj_sync linked unavailable tracks to local files by close title on its own: they go back
+    to the list, to be confirmed in review."""
+    return (db.YtTrack.update(status="unavailable", path=None, origin=None)
+            .where(db.YtTrack.origin == "fuzzy").execute())
 
 
 def mark_downloaded(d: Downloaded, bitrate: int, now: str) -> None:
@@ -156,6 +145,33 @@ def mark_failed(video_id: str, error: str, now: str) -> str:
     (db.YtTrack.update(status=status, attempts=db.YtTrack.attempts + 1, last_error=error[:500])
      .where(db.YtTrack.video_id == video_id).execute())
     return status
+
+
+def to_review(include_answered: bool = False) -> list[db.YtTrack]:
+    """Tracks YouTube will not give us, not answered yet in review (all of them with the flag)."""
+    T = db.YtTrack
+    query = T.select().where(
+        (T.status == "unavailable") | ((T.status == "failed") & (T.attempts >= MAX_ATTEMPTS)))
+    if not include_answered:
+        query = query.where(T.reviewed_at.is_null())
+    return list(query.order_by(T.title))
+
+
+def link_reviewed(video_id: str, f: AudioFile) -> None:
+    """The user confirmed this local file is the track: kept linked, never downloaded again."""
+    (db.YtTrack.update(path=str(f.path), bitrate=f.bitrate, cutoff_hz=f.cutoff_hz, status="ok",
+                       origin="review", last_error=None, reviewed_at=now_iso())
+     .where(db.YtTrack.video_id == video_id).execute())
+
+
+def mark_no_local_copy(video_id: str) -> None:
+    """The user found no local copy: stays in the todo list, not asked again in review."""
+    db.YtTrack.update(reviewed_at=now_iso()).where(db.YtTrack.video_id == video_id).execute()
+
+
+def reviewed_ids() -> set[str]:
+    T = db.YtTrack
+    return {r.video_id for r in T.select(T.video_id).where((T.origin == "review") & (T.status == "ok"))}
 
 
 def blocked_ids(max_attempts: int) -> set[str]:
@@ -236,31 +252,15 @@ def playlist_files(playlist_id: str) -> list[Path]:
 # --------------------------------------------------------------------------- #
 # YouTube
 # --------------------------------------------------------------------------- #
-@contextmanager
-def ydl_options(sync_cfg: dict, **extra) -> Iterator[dict]:
-    """yt-dlp options. A cookies file is copied per call: yt-dlp rewrites it on exit."""
-    opts: dict = {"quiet": True, "no_warnings": True, "noprogress": True}
-    tmp_name: str | None = None
-    try:
-        if sync_cfg["cookies_file"]:
-            fd, tmp_name = tempfile.mkstemp(suffix=".txt")
-            os.close(fd)
-            shutil.copyfile(sync_cfg["cookies_file"], tmp_name)
-            opts["cookiefile"] = tmp_name
-        elif sync_cfg["cookies_from_browser"]:
-            opts["cookiesfrombrowser"] = (sync_cfg["cookies_from_browser"],)
-        opts.update(extra)
-        yield opts
-    finally:
-        if tmp_name:
-            Path(tmp_name).unlink(missing_ok=True)
+def ydl_options(**extra) -> dict:
+    """yt-dlp options, as a guest: no cookies, so the user's Google account is never exposed."""
+    return {"quiet": True, "no_warnings": True, "noprogress": True, **extra}
 
 
 def fetch_playlist(source: Source, config: dict) -> Playlist:
     url = source.url.replace("music.youtube.com", "www.youtube.com")
-    with ydl_options(config["sync"], extract_flat="in_playlist", skip_download=True) as opts:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
+    with yt_dlp.YoutubeDL(ydl_options(extract_flat="in_playlist", skip_download=True)) as ydl:
+        info = ydl.extract_info(url, download=False)
     if not info:
         raise RuntimeError(f"No data returned for {source.url}")
 
@@ -319,9 +319,8 @@ def download_from(host: str, video_id: str, title: str, config: dict) -> Downloa
         extra["max_sleep_interval"] = sleep * 2
 
     logger.debug("start: %s (%s) via %s", title or video_id, video_id, host)
-    with ydl_options(config["sync"], **extra) as opts:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(f"https://{host}/watch?v={video_id}", download=True)
+    with yt_dlp.YoutubeDL(ydl_options(**extra)) as ydl:
+        info = ydl.extract_info(f"https://{host}/watch?v={video_id}", download=True)
     if not info:
         raise RuntimeError("yt-dlp returned no info")
 
@@ -436,6 +435,10 @@ def sync(config: dict, pinned: frozenset[str], extra_urls: list[str], dry_run: b
     library_dir = Path(config["library"]["path"])
     rank = make_rank(library_dir, config["sync"]["keep_priority"])
     now = now_iso()
+    if not dry_run:
+        released = release_fuzzy_links()
+        if released:
+            logger.info("%d track(s) linked by similar title moved back to the todo list", released)
     if retry_failed and not dry_run:
         logger.info("%d track(s) reset for retry", reset_failed())
 
@@ -448,22 +451,6 @@ def sync(config: dict, pinned: frozenset[str], extra_urls: list[str], dry_run: b
             index = LibraryIndex(scan_library(library_dir), rank, pinned)
 
     playlists = _fetch_all(sources, config)
-    similar: set[str] = set()
-
-    def link_similar(entry: Entry) -> bool:
-        """Reuse a local file with a close title for a track YouTube will not give us."""
-        match = index.fuzzy_resolve(entry.title)
-        if match is None:
-            return False
-        if dry_run:
-            logger.info("would link by similar title: %s -> %s", entry.title, match.path.name)
-        else:
-            link_fuzzy(entry.video_id, match)
-            logger.info("linked by similar title (check with todo): %s -> %s",
-                        entry.title, match.path.name)
-        similar.add(entry.video_id)
-        return True
-
     missing: dict[str, str] = {}
     skipped: dict[str, str] = {}
     stems: dict[str, str] = {}
@@ -474,20 +461,19 @@ def sync(config: dict, pinned: frozenset[str], extra_urls: list[str], dry_run: b
             stems[pl.playlist_id] = sync_playlist(pl, now, config["sync"]["strip_emoji_filenames"])
 
         blocked = set() if retry_failed else blocked_ids(MAX_ATTEMPTS)
-        similar.update(fuzzy_ids())
+        confirmed = reviewed_ids()
         for pl in playlists:
             for entry in pl.entries:
-                if index.resolve(entry.video_id, entry.title) is not None or entry.video_id in similar:
+                if index.resolve(entry.video_id, entry.title) is not None or entry.video_id in confirmed:
                     continue
                 if entry.video_id in blocked:
-                    if link_similar(entry):
-                        continue
                     skipped.setdefault(entry.video_id, entry.title)
                 else:
                     missing.setdefault(entry.video_id, entry.title)
         if skipped:
-            logger.info("%d track(s) skipped (unavailable, or failed %d times): sync --retry-failed "
-                        "to retry, stats to list", len(skipped), MAX_ATTEMPTS)
+            logger.info("%d track(s) skipped (unavailable, or failed %d times): review to match "
+                        "local files, todo to list, sync yt --retry-failed to retry",
+                        len(skipped), MAX_ATTEMPTS)
             for vid, title in skipped.items():
                 logger.debug("skipped: %s (%s)", title or vid, vid)
         logger.info("%d track(s) to download", len(missing))
@@ -503,12 +489,6 @@ def sync(config: dict, pinned: frozenset[str], extra_urls: list[str], dry_run: b
     if missing:
         failed, unavailable = _download_missing(missing, config)
         index = LibraryIndex(scan_library(library_dir), rank, pinned)
-        unavailable_now = blocked_ids(MAX_ATTEMPTS)
-        for pl in playlists:
-            for entry in pl.entries:
-                if (entry.video_id in unavailable_now and entry.video_id not in similar
-                        and index.resolve(entry.video_id, entry.title) is None):
-                    link_similar(entry)
 
     with db.database.atomic():
         for pl in playlists:

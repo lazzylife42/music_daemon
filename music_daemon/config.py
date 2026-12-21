@@ -18,8 +18,6 @@ DEFAULTS = {
     "sync": {
         "threads": 2,
         "sleep_interval": 5,
-        "cookies_from_browser": None,
-        "cookies_file": None,
         "strip_emoji_filenames": False,
         "keep_priority": [],
         "playlists": [],
@@ -93,14 +91,9 @@ def _validate_sync(config: dict) -> None:
     _require_int("sync", "threads", sync["threads"], 1)
     _require_int("sync", "sleep_interval", sync["sleep_interval"], 0)
 
-    browser, cookies_file = sync["cookies_from_browser"], sync["cookies_file"]
-    if browser is not None and not isinstance(browser, str):
-        raise ValueError(f"sync.cookies_from_browser must be a string or null, got {browser!r}")
-    if cookies_file is not None:
-        if not os.path.isfile(os.path.expanduser(str(cookies_file))):
-            raise ValueError(f"sync.cookies_file not found: {cookies_file}")
-        if browser:
-            raise ValueError("Set either sync.cookies_from_browser or sync.cookies_file, not both")
+    for key in ("cookies_from_browser", "cookies_file"):
+        if sync.get(key) is not None:
+            raise ValueError(f"sync.{key} is not supported: YouTube is never called with an account")
 
     if not isinstance(sync["strip_emoji_filenames"], bool):
         raise ValueError("sync.strip_emoji_filenames must be true or false")
@@ -157,9 +150,6 @@ def _resolve_paths(config: dict, config_path: str) -> None:
         if not os.path.isfile(xml_path):
             raise ValueError(f"rekordbox.xml_path not found: {xml_path}")
         config["rekordbox"]["xml_path"] = xml_path
-    cookies_file = config["sync"]["cookies_file"]
-    if cookies_file:
-        config["sync"]["cookies_file"] = os.path.expanduser(cookies_file)
 
 
 def load_config(path=None) -> dict:

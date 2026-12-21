@@ -4,6 +4,7 @@ import re
 import unicodedata
 
 ORIGINAL_MIX_RE = re.compile(r"\s*[(\[]\s*original(?:\s+mix)?\s*[)\]]", re.IGNORECASE)
+FEATURING_RE = re.compile(r"\s*[(\[]?\s*\b(?:feat|ft|featuring)\b\.?\s.*$", re.IGNORECASE)
 
 
 def normalize(text: str) -> str:
@@ -32,6 +33,11 @@ def _key(text: str) -> str:
     return normalize(text)
 
 
+def strip_featuring(title: str) -> str:
+    """'Song (feat. X)' -> 'Song', when something is left before the featuring."""
+    return FEATURING_RE.sub("", title).strip() or title
+
+
 def song_key(artist: str, title: str) -> tuple[str, str]:
     """(artist_key, title_key) identifying a Song."""
     return _key(artist), _key(strip_original_mix(title))
@@ -43,8 +49,7 @@ def song_key(artist: str, title: str) -> tuple[str, str]:
 ID_IN_NAME = re.compile(r"\[([\w-]{11})\]$")
 ID_IN_TEXT = re.compile(r"(?:v=|youtu\.be/|/vi/)([\w-]{11})")
 EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF⌀-⏿☀-➿⬀-⯿️‍⃣]")
-FUZZY_MIN_LEN = 5  # shorter normalized titles are never matched approximately
-# a title carrying one of these (remix, edit, vip...) only matches a title carrying the same ones
+# copies found by fingerprint are moved only when their names carry the same ones
 VARIANT_WORDS = (
     "remix", "edit", "mix", "dub", "vip", "version", "live", "instrumental", "acapella", "radio",
     "extended", "remaster", "bootleg", "rework", "demo", "cover", "flip", "reprise", "club",
@@ -67,12 +72,6 @@ def safe_name(name: str, strip_emoji: bool = False) -> str:
 def variant_signature(key: str) -> frozenset[str]:
     """Which variant words (remix, edit, vip...) a normalized title contains."""
     return frozenset(w for w in VARIANT_WORDS if w in key)
-
-
-def drop_featuring(key: str) -> str:
-    """Cut a normalized title at 'feat' (feat., featuring) when enough title is left before it."""
-    head = key.split("feat", 1)[0]
-    return head if len(head) >= FUZZY_MIN_LEN else key
 
 
 def first_line(text: str, limit: int = 200) -> str:

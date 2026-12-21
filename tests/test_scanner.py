@@ -1,4 +1,4 @@
-"""Duplicate ranking, same track detection, fuzzy titles, prune/undo (dj_sync tests 11, 13, 15, 17, 19)."""
+"""Duplicate ranking, same track detection, prune/undo (dj_sync tests 11, 13, 15, 19)."""
 import os
 import shutil
 import subprocess
@@ -86,19 +86,6 @@ def test_pinned_copy_kept_and_never_moved(lib, make_config):
     # both referenced: relink needed, nothing moves
     sc.run_scan(cfg, frozenset({str(old), str(new)}), dry_run=False, prune=True)
     assert old.exists() and new.exists()
-
-
-def test_fuzzy_resolve():
-    idx = sc.LibraryIndex([af("/a/Mall Grab - Can't Get You Outta My Mind.mp3", 128000, None)])
-    assert idx.fuzzy_resolve("Can\u2019t Get You Outta My Mind") is None  # artist prefix: not close enough
-    idx = sc.LibraryIndex([replace(af("/a/x.mp3", 128000, None),
-                                   title_keys=frozenset({normalize("How Do U Love A Black Woman\uff1f")}))])
-    assert idx.fuzzy_resolve("How Do U Luv A Black Woman?") is not None
-    assert idx.fuzzy_resolve("How Do U Luv A Black Woman? (Remix)") is None
-    assert idx.fuzzy_resolve("Job") is None
-    idx = sc.LibraryIndex([replace(af("/a/c.mp3", 128000, None), title_keys=frozenset({normalize("College Girl")}))])
-    assert idx.fuzzy_resolve("College Girl (feat. Quez of Travis Porter)") is not None  # feat ignored
-    assert idx.fuzzy_resolve("College Girl (feat. Quez) (Remix)") is None  # but not across variants
 
 
 def test_title_duplicates():
@@ -218,3 +205,23 @@ def test_tags_and_duration_are_read(tmp_path):
     f = read_audio_file(out)
     assert f.artist_key == "koolartist" and f.tag_title_key == "goodsongdub"
     assert 1.5 < f.duration < 2.5
+
+
+def test_review_candidates():
+    files = [
+        replace(af("/a/Midnight Express.wav", 128000, None), video_id=None,
+                title_keys=frozenset({normalize("Midnight Express")})),
+        replace(af("/a/Midnight Express (VIP).wav", 128000, None), video_id=None,
+                title_keys=frozenset({normalize("Midnight Express (VIP)")})),
+        replace(af("/a/Kool Artist - Good Song.mp3", 128000, None), video_id=None,
+                title_keys=frozenset({normalize("Kool Artist - Good Song")})),
+        replace(af("/a/Other.mp3", 128000, None), video_id=None, title_keys=frozenset({"other"})),
+    ]
+    idx = sc.LibraryIndex(files)
+    found = idx.candidates("Midnight Expresss")
+    assert [f.path.name for _, f, _ in found] == ["Midnight Express.wav", "Midnight Express (VIP).wav"]
+    assert [other for _, _, other in found] == [False, True]  # the VIP is flagged, still shown
+    assert idx.candidates("Good Song", "Kool Artist")[0][1].path.name == "Kool Artist - Good Song.mp3"
+    assert idx.candidates("Completely Unrelated") == []
+    assert idx.candidates("Good Song (feat. Somebody Else)")[0][1].path.name == "Kool Artist - Good Song.mp3"
+    assert idx.candidates("Other (Original Mix)")[0][1].path.name == "Other.mp3"

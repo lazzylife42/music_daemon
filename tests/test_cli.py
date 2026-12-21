@@ -1,4 +1,4 @@
-"""CLI wiring: config errors, log file, reports (dj_sync test 10 and the todo report of 16)."""
+"""CLI wiring: config errors, log file, reports (dj_sync test 10 and the todo report)."""
 import yaml
 from click.testing import CliRunner
 
@@ -45,8 +45,8 @@ def test_sync_log_stats_todo(tmp_path, youtube):
     assert "Fingerprints" in out
 
     out = invoke(cfg, "todo").output
-    assert "To search by hand (1)" in out and "Midnight Express (Dub)" in out
-    assert "soundcloud.com/search?q=" in out and "Linked by similar title" in out
+    assert "To search by hand (2)" in out and "Midnight Express (Dub)" in out
+    assert "soundcloud.com/search?q=" in out and "Midnight Expresss" in out  # not linked to the local file
 
 
 def test_prune_refusal_exit_code(tmp_path, youtube):
@@ -60,3 +60,25 @@ def test_prune_refusal_exit_code(tmp_path, youtube):
     assert not (lib / "x" / f"Song [{N}].wav").exists()
     assert invoke(cfg, "undo-prune").exit_code == 0
     assert (lib / "x" / f"Song [{N}].wav").exists()
+
+
+def test_review_session(tmp_path, youtube):
+    lib = tmp_path / "lib"
+    make_wav(lib / "old" / "Midnight Express.wav", 8000)
+    youtube.entries = [dl.Entry(U, "Midnight Expresss", "chanU"), dl.Entry(W, "Midnight Express (Dub)", "chanW")]
+    cfg = write_config(tmp_path / "c.yaml", lib)
+    assert invoke(cfg, "sync", "yt").exit_code == 0
+
+    result = CliRunner().invoke(cli.main, ["--config", str(cfg), "review"], input="9\nn\n1\n")  # sorted by title: the Dub first
+    db.close_db()
+    assert result.exit_code == 0, result.output
+    assert "Midnight Express.wav" in result.output and "(other variant)" in result.output  # for the Dub
+    assert "1 linked, 1 without local copy" in result.output
+    assert "Nothing to review" in invoke(cfg, "review").output
+    again = CliRunner().invoke(cli.main, ["--config", str(cfg), "review", "--all"], input="q\n")
+    db.close_db()
+    assert "Midnight Express (Dub)" in again.output and "Midnight Expresss" not in again.output
+    db.init_db(lib / db.DB_NAME)
+    rows = dict(db.database.execute_sql("SELECT video_id, origin FROM tracks").fetchall())
+    db.close_db()
+    assert rows == {U: "review", W: None}

@@ -69,8 +69,8 @@ def test_library_path_must_exist(tmp_path):
         ("sync", {"threads": "2"}, "sync.threads"),
         ("sync", {"threads": True}, "sync.threads"),
         ("sync", {"sleep_interval": -1}, "sync.sleep_interval"),
-        ("sync", {"cookies_from_browser": 3}, "cookies_from_browser"),
-        ("sync", {"cookies_file": "/nope.txt"}, "cookies_file not found"),
+        ("sync", {"cookies_from_browser": "chrome"}, "never called with an account"),
+        ("sync", {"cookies_file": "/c.txt"}, "never called with an account"),
         ("sync", {"strip_emoji_filenames": "yes"}, "strip_emoji_filenames"),
         ("sync", {"keep_priority": ["nope"]}, "keep_priority folder not found"),
         ("sync", {"keep_priority": "old"}, "keep_priority must be a list"),
@@ -87,14 +87,6 @@ def test_library_path_must_exist(tmp_path):
 def test_invalid_values_raise(tmp_path, lib, section, patch, message):
     data = {"library": {"path": str(lib)}, section: patch}
     with pytest.raises(ValueError, match=message):
-        cfg.load_config(write(tmp_path, data))
-
-
-def test_cookies_browser_and_file_are_exclusive(tmp_path, lib):
-    cookies = tmp_path / "c.txt"
-    cookies.write_text("x")
-    data = {"library": {"path": str(lib)}, "sync": {"cookies_from_browser": "chrome", "cookies_file": str(cookies)}}
-    with pytest.raises(ValueError, match="not both"):
         cfg.load_config(write(tmp_path, data))
 
 

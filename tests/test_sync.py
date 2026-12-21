@@ -1,4 +1,4 @@
-"""YouTube sync flow with a fake YouTube (ported from dj_sync tests 1-9 and 16)."""
+"""YouTube sync flow with a fake YouTube (ported from dj_sync tests 1-9)."""
 import pytest
 import yt_dlp
 
@@ -135,19 +135,50 @@ def test_no_source_refuses(lib, make_config):
     assert sync(make_config(lib)) == 2
 
 
-def test_unavailable_reuses_close_title_never_across_variants(lib, make_config, youtube):
+def test_unavailable_goes_to_the_list_never_to_a_similar_file(lib, make_config, youtube):
     make_wav(lib / "old" / "Midnight Express.wav", 8000)
-    make_wav(lib / "old" / "Midnight Express (VIP).wav", 8000, tenths=3)
-    youtube.entries = [dl.Entry(U, "Midnight Expresss", "chanU", 200),
-                       dl.Entry(W, "Midnight Express (Dub)", "chanW", 200)]
+    youtube.entries = [dl.Entry(U, "Midnight Expresss", "chanU", 200)]
+    cfg = make_config(lib, sync={"playlists": [URL]})
+    assert sync(cfg) == 0 and youtube.downloads == [U]
+    assert q("SELECT status, origin, path FROM tracks WHERE video_id = ?", U) == [("unavailable", None, None)]
+    youtube.downloads.clear()
+    assert sync(cfg) == 0 and youtube.downloads == []  # not retried
+
+
+def test_old_fuzzy_links_go_back_to_the_list(lib, make_config, youtube):
+    from music_daemon import db
+    make_wav(lib / "old" / "Midnight Express.wav", 8000)
+    db.YtTrack.create(video_id=U, title="Midnight Expresss", status="ok", origin="fuzzy",
+                      path=str(lib / "old" / "Midnight Express.wav"), first_seen="2025-01-01")
+    youtube.entries = [dl.Entry(U, "Midnight Expresss")]
     cfg = make_config(lib, sync={"playlists": [URL]})
     assert sync(cfg, dry_run=True) == 0
-    assert q("SELECT COUNT(*) FROM tracks")[0][0] == 0
-    assert sync(cfg) == 0 and set(youtube.downloads) == {U, W}
-    rows = {r[0]: r[1:] for r in q("SELECT video_id, status, origin, path FROM tracks")}
-    assert rows[U][:2] == ("ok", "fuzzy") and rows[U][2].endswith("Midnight Express.wav")
-    assert rows[W][0] == "unavailable"  # (Dub) must not borrow the original or the VIP
-    m3u = list((lib / scanner.PLAYLISTS_DIR).glob("*.m3u8"))
-    assert any("Midnight Express.wav" in p.read_text(encoding="utf-8") for p in m3u)
+    assert q("SELECT origin FROM tracks WHERE video_id = ?", U) == [("fuzzy",)]  # dry run: untouched
+    assert sync(cfg) == 0 and youtube.downloads == []  # unavailable: not downloaded again
+    assert q("SELECT status, origin, path FROM tracks WHERE video_id = ?", U) == [("unavailable", None, None)]
+    m3u = next((lib / scanner.PLAYLISTS_DIR).glob("*.m3u8")).read_text(encoding="utf-8")
+    assert "Midnight Express.wav" not in m3u
+
+
+def test_reviewed_link_is_kept_and_not_downloaded(lib, make_config, youtube):
+    from music_daemon.utils.audio import read_audio_file
+    local = lib / "old" / "Midnight Express.wav"
+    make_wav(local, 8000)
+    youtube.entries = [dl.Entry(U, "Midnight Expresss", "chanU", 200)]
+    cfg = make_config(lib, sync={"playlists": [URL]})
+    sync(cfg)
+    assert [t.video_id for t in dl.to_review()] == [U]
+    dl.link_reviewed(U, read_audio_file(local))
+    assert dl.to_review() == [] and dl.to_review(include_answered=True) == []
     youtube.downloads.clear()
-    assert sync(cfg) == 0 and youtube.downloads == []  # fuzzy link kept, unavailable not retried
+    assert sync(cfg) == 0 and youtube.downloads == []
+    assert q("SELECT status, origin, path FROM tracks WHERE video_id = ?", U) == [("ok", "review", str(local))]
+    m3u = next((lib / scanner.PLAYLISTS_DIR).glob("*.m3u8")).read_text(encoding="utf-8")
+    assert "Midnight Express.wav" in m3u
+
+
+def test_no_local_copy_answer_is_not_asked_again(lib, make_config, youtube):
+    youtube.entries = [dl.Entry(U, "Midnight Expresss")]
+    sync(make_config(lib, sync={"playlists": [URL]}))
+    dl.mark_no_local_copy(U)
+    assert dl.to_review() == [] and [t.video_id for t in dl.to_review(include_answered=True)] == [U]

@@ -48,6 +48,14 @@ def test_original_mix_is_ignored_in_key():
     assert song_key("A", "Track (Thomos Edit)") != song_key("a", "Track")
 
 
+def test_strip_featuring():
+    from music_daemon.utils.tags import strip_featuring
+    assert strip_featuring("College Girl (feat. Quez of Travis Porter)") == "College Girl"
+    assert strip_featuring("Neighborhood ft. Yung Gud") == "Neighborhood"
+    assert strip_featuring("Featuring") == "Featuring"  # nothing left: kept
+    assert strip_featuring("Defeat Me") == "Defeat Me"
+
+
 def test_non_latin_titles_keep_a_key():
     assert song_key("Кино", "Причины") == ("кино", "причины")
     assert song_key("x", "???")[1] == ""

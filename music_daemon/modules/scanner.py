@@ -21,13 +21,7 @@ from music_daemon.utils.audio import (
     pair_similarity,
     read_audio_file,
 )
-from music_daemon.utils.tags import (
-    FUZZY_MIN_LEN,
-    drop_featuring,
-    nfc,
-    normalize,
-    variant_signature,
-)
+from music_daemon.utils.tags import nfc, normalize, strip_featuring, strip_original_mix, variant_signature
 
 logger = logging.getLogger(__name__)
 
@@ -40,10 +34,11 @@ SKIPPED_DIRS = (DUPLICATES_DIR, PLAYLISTS_DIR, LOGS_DIR)
 TITLE_DUP_SECONDS = 3  # same artist and title count as the same track within this duration gap
 GENERIC_ARTISTS = {"various", "variousartists", "va", "unknown", "unknownartist", "artist"}
 GENERIC_TITLES = {"untitled", "intro", "outro", "track", "unknown", "unknowntrack", "audiotrack"}
-FUZZY_CUTOFF = 0.88  # title similarity needed to reuse a local file for an unavailable track
 BITRATE_TOLERANCE = 0.10  # bitrates closer than this (relative) count as the same encode
 MTIME_TOLERANCE_S = 60  # modification times closer than this count as the same age
 CUTOFF_TOLERANCE_HZ = 1000  # cutoffs closer than this count as the same quality
+REVIEW_CUTOFF = 0.6  # title similarity to suggest a local file in review (a human decides)
+REVIEW_MAX = 5
 
 
 def now_iso() -> str:
@@ -162,7 +157,6 @@ class LibraryIndex:
     ) -> None:
         self.rank: Callable[[Path], int] = rank or (lambda _path: 0)
         self.pinned = pinned
-        self._fuzzy: list[tuple[str, frozenset[str], str]] | None = None
         self.title_duplicates: list[tuple[AudioFile, AudioFile]] = []  # (loser, winner)
         self.audio_duplicates: list[tuple[AudioFile, AudioFile]] = []  # (loser, winner)
         self.other_versions: list[tuple[AudioFile, AudioFile]] = []  # same tags, other print
@@ -318,22 +312,26 @@ class LibraryIndex:
         """Duplicates nothing decides: same quality, same pin and rank, same age, same bitrate."""
         return [dup for dup in self.duplicates if self._tie(dup, self.by_id[dup.video_id])]
 
-    def fuzzy_resolve(self, title: str) -> AudioFile | None:
-        """Local file with a slightly different title (typo, punctuation, feat). Never across
-        variants: a remix, edit, VIP... only matches a title with the same variant words."""
-        full = normalize(title)
-        key = drop_featuring(full)
-        if len(key) < FUZZY_MIN_LEN:
-            return None
-        if self._fuzzy is None:
-            self._fuzzy = [(drop_featuring(k), variant_signature(k), k) for k in self.by_key]
-        wanted = variant_signature(full)
-        pool: dict[str, str] = {}
-        for dropped, signature, original in self._fuzzy:
-            if signature == wanted and len(dropped) >= FUZZY_MIN_LEN:
-                pool.setdefault(dropped, original)
-        close = difflib.get_close_matches(key, list(pool), n=1, cutoff=FUZZY_CUTOFF)
-        return self.by_key[pool[close[0]]] if close else None
+    def candidates(self, title: str, artist: str = "") -> list[tuple[float, AudioFile, bool]]:
+        """Local files whose name or title tag is close to title (or artist + title), best first:
+        (similarity, file, other_variant). Only suggestions for review, never linked as is."""
+        title = strip_original_mix(title)  # shared "(Original Mix)" suffixes are not a match
+        short = strip_featuring(title)
+        keys = {normalize(t) for t in (title, short, f"{artist} {title}", f"{artist} {short}")} - {""}
+        if not keys:
+            return []
+        wanted = frozenset().union(*(variant_signature(k) for k in keys))
+        best: dict[Path, tuple[float, AudioFile]] = {}
+        for key, f in self.by_key.items():
+            score = 0.0
+            for k in keys:
+                matcher = difflib.SequenceMatcher(None, k, key)
+                if matcher.real_quick_ratio() >= REVIEW_CUTOFF and matcher.quick_ratio() >= REVIEW_CUTOFF:
+                    score = max(score, matcher.ratio())
+            if score >= REVIEW_CUTOFF and score > best.get(f.path, (0.0, f))[0]:
+                best[f.path] = (score, f)
+        ranked = sorted(best.values(), key=lambda sf: (-sf[0], str(sf[1].path)))[:REVIEW_MAX]
+        return [(score, f, _variants(f) != wanted) for score, f in ranked]
 
     def resolve(self, video_id: str, title: str) -> AudioFile | None:
         found = self.by_id.get(video_id)
