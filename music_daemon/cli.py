@@ -209,16 +209,22 @@ def discogs_match(ctx: click.Context, limit: int | None, retry_none: bool) -> No
 @discogs_group.command("review")
 @click.pass_context
 def discogs_review(ctx: click.Context) -> None:
-    """Pick the master of songs found on several (or never on vinyl), one by one."""
+    """Pick the record of songs found on several (or never on vinyl), then link the songs
+    found nowhere by pasting a Discogs link."""
     config = ctx.obj["config"]
     client = discogs.client_from_config(config)
-    todo = list(db.DiscogsMatch.select().where(db.DiscogsMatch.status == "ambiguous"))
+    todo = list(db.DiscogsMatch.select().where(db.DiscogsMatch.status.in_(("ambiguous", "none")))
+                .order_by(db.DiscogsMatch.status, db.DiscogsMatch.id))  # ambiguous first
     if not todo:
         click.echo("Nothing to review")
         return
     for n, m in enumerate(todo, start=1):
         click.echo(f"\n[{n}/{len(todo)}] {m.song.artist} - {m.song.title}")
-        results = discogs.search(client, m.song)
+        # songs found nowhere are not searched again: the search would find nothing again
+        results = discogs.search(client, m.song) if m.status == "ambiguous" else []
+        if not results:
+            query = quote_plus(f"{m.song.artist} {m.song.title}".strip())
+            click.echo(f"  not found, search by hand: https://www.discogs.com/search/?q={query}")
         for i, r in enumerate(results, start=1):
             click.echo(f"  {i}. {r['title']} ({r['kind']}, {r.get('year') or '?'}, "
                        f"{', '.join(r.get('format', [])[:2])})  https://www.discogs.com{r['uri']}")

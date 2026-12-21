@@ -31,8 +31,8 @@ class FakeDiscogs:
             return {"username": "me"}
         if path == "/database/search":
             if params["artist"] == "Ian Pooley" and params["type"] == "master":
-                return {"results": [{"id": 10, "type": "master", "title": "Ian Pooley - Chord Memory"},
-                                    {"id": 11, "type": "master", "title": "Ian Pooley - The Times"}]}
+                return {"results": [{"id": 10, "type": "master", "title": "Ian Pooley - Chord Memory", "uri": "/master/10"},
+                                    {"id": 11, "type": "master", "title": "Ian Pooley - The Times", "uri": "/master/11"}]}
             if params["artist"] == "Bell Biv DeVoe" and params["type"] == "release":
                 return {"results": [{"id": 201, "type": "release", "master_id": 0,
                                      "title": "Bell Biv DeVoe - Poison"}]}
@@ -233,7 +233,7 @@ def test_owned_tracks_skip_search_and_albums_beat_singles(lib, make_config, monk
         if path == "/database/search":
             searched.append(params["track"])
             if params["track"] == "Coatbridge" and params["type"] == "master":
-                return {"results": [{"id": 11, "type": "master", "title": "Ian Pooley - The Times"}]}
+                return {"results": [{"id": 11, "type": "master", "title": "Ian Pooley - The Times", "uri": "/master/11"}]}
         if path == "/masters/11/versions":
             return {"versions": [{"id": 111}]}
         if path == "/marketplace/stats/111":
