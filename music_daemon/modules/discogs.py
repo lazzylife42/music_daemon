@@ -267,10 +267,12 @@ def match(config: dict, limit: int | None = None, retry_none: bool = False) -> i
     if retry_none:  # after a search fix: look the songs found nowhere up again
         gone = db.DiscogsMatch.delete().where(db.DiscogsMatch.status == "none").execute()
         logger.info("Searching again %d song(s) found nowhere", gone)
+    have = collection_tracks(client)
+    mark_owned_from_collection(have)
+    redo_without_hits()
     known = {m.song_id for m in db.DiscogsMatch.select(db.DiscogsMatch.song)}
     todo = [s for s in songs if s.id not in known][:limit]
     logger.info("Discogs: %d playlist song(s), %d to search", len(songs), len(todo))
-    have = collection_tracks(client) if todo else {}
     for n, song in enumerate(todo, start=1):
         group = have.get(track_key(song.artist, song.title))
         if group:
@@ -321,6 +323,44 @@ def collection_tracks(client: DiscogsClient) -> dict[tuple[str, str], dict]:
     return out
 
 
+def _untouched():
+    """Matches nothing was done with on Discogs yet (no want added, nothing owned)."""
+    touched = db.DiscogsCandidate.select(db.DiscogsCandidate.match).where(
+        db.DiscogsCandidate.wantlist_added_at.is_null(False) | db.DiscogsCandidate.owned_at.is_null(False))
+    return db.DiscogsMatch.select().where(
+        db.DiscogsMatch.status.in_(("matched", "ambiguous", "none")) & db.DiscogsMatch.id.not_in(touched))
+
+
+def mark_owned_from_collection(have: dict[tuple[str, str], dict]) -> None:
+    """Songs matched before their record entered the collection (or before this check
+    existed) are owned: their pressings are dropped."""
+    n = 0
+    for m in _untouched():
+        group = have.get(track_key(m.song.artist, m.song.title))
+        if group is None:
+            continue
+        with db.database.atomic():
+            db.DiscogsCandidate.delete().where(db.DiscogsCandidate.match == m).execute()
+            ids = _group_ids(group)
+            m.status, m.master_id, m.release_id = "owned", ids["master_id"], ids["release_id"]
+            m.save()
+        n += 1
+        logger.info("already owned (%s): %s - %s", group["title"], m.song.artist, m.song.title)
+    if n:
+        logger.info("%d song(s) found in the collection", n)
+
+
+def redo_without_hits() -> None:
+    """Matches made before search hits were kept (no album grouping): searched again."""
+    with_hits = db.DiscogsHit.select(db.DiscogsHit.match)
+    old = (db.DiscogsMatch.delete()
+           .where(db.DiscogsMatch.id.in_(_untouched().where(
+               (db.DiscogsMatch.status != "none") & db.DiscogsMatch.id.not_in(with_hits))))
+           .execute())
+    if old:
+        logger.info("%d song(s) matched by an older version: searched again", old)
+
+
 def bundle_songs() -> None:
     """Point songs not priced yet at an album found for 2 of them or more."""
     open_matches = {m.id: m for m in db.DiscogsMatch.select().where(
@@ -352,7 +392,12 @@ def choose_group(client: DiscogsClient, m: db.DiscogsMatch, group: dict | None,
     ids = _group_ids(group)
     m.master_id, m.release_id = ids["master_id"], ids["release_id"]
     m.status = "matched" if group else "skipped"
-    m.save()
+    with db.database.atomic():
+        m.save()
+        if group:  # a chosen record counts as found: never searched again
+            (db.DiscogsHit.insert(match=m, kind=group["kind"], group_id=group["id"],
+                                  title=group.get("title", ""))
+             .on_conflict_ignore().execute())
     if group is None:
         return []
     best = cheapest(group_prices(client, m) or [], max_candidates)

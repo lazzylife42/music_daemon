@@ -252,3 +252,24 @@ def test_owned_tracks_skip_search_and_albums_beat_singles(lib, make_config, monk
     ids = sorted(str(by_title[t].song_id) for t in ("Chord Memory", "Coatbridge"))
     assert [(p, sorted(n.removeprefix(dg.WANT_NOTE_PREFIX).split(","))) for p, n in puts] \
         == [("/users/me/wants/111", ids)]
+
+
+def test_old_matches_are_redone_but_reviewed_links_and_owned_stay(setup):
+    config, fake = setup
+    chord = db.Song.get(db.Song.title == "Chord Memory")
+    poison = db.Song.get(db.Song.title == "Bell Biv DeVoe - Poison")
+    db.DiscogsMatch.create(song=chord, status="ambiguous")  # from a version without hits
+    linked = db.DiscogsMatch.create(song=poison, status="none")
+    dg.choose_group(fake, linked, dg.parse_discogs_url("https://www.discogs.com/release/201-x"), 2)
+    dg.match(config)
+    assert db.DiscogsMatch.get(db.DiscogsMatch.song == chord).status == "matched"  # searched again
+    assert db.DiscogsMatch.get(db.DiscogsMatch.song == poison).release_id == 201  # kept
+
+    fake.collection = [{"id": 500, "basic_information": {"master_id": 10}}]
+    base = fake.get
+    fake.get = lambda path, **p: ({"master_id": 10, "title": "The Times", "artists": [{"name": "Ian Pooley"}],
+                                   "tracklist": [{"title": "Chord Memory"}]}
+                                  if path == "/releases/500" else base(path, **p))
+    dg.match(config)
+    m = db.DiscogsMatch.get(db.DiscogsMatch.song == chord)
+    assert m.status == "owned" and not list(m.candidates)
