@@ -69,6 +69,8 @@ def setup(lib, make_config, monkeypatch):
 
 def test_search_terms():
     assert dg.search_terms("", "Bell Biv DeVoe - Poison") == ("Bell Biv DeVoe", "Poison")
+    assert dg.search_terms("Julio Bashmore", "Julio Bashmore - Husk") == ("Julio Bashmore", "Husk")
+    assert dg.search_terms("Mr Fingers", "Can You Feel It - Dub") == ("Mr Fingers", "Can You Feel It - Dub")
     assert dg.search_terms("AceMo, John FM", "Where They At (feat. John FM)") == ("AceMo", "Where They At")
     assert dg.search_terms("Mylo", "Drop the Pressure (Original Mix)") == ("Mylo", "Drop the Pressure")
 
@@ -155,3 +157,69 @@ def test_missing_token_is_an_error(lib, make_config, monkeypatch):
 def test_empty_playlists_is_an_error(lib, make_config):
     with pytest.raises(ValueError, match="discogs.playlists"):
         dg.target_songs(make_config(lib))
+
+
+ALBUM_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<DJ_PLAYLISTS Version="1.0.0">
+  <COLLECTION Entries="3">
+    <TRACK TrackID="1" Name="Chord Memory" Artist="Ian Pooley" PlayCount="9"/>
+    <TRACK TrackID="4" Name="Coatbridge (Original Mix)" Artist="Ian Pooley" PlayCount="2"/>
+    <TRACK TrackID="5" Name="Around The World" Artist="Daft Punk" PlayCount="20"/>
+  </COLLECTION>
+  <PLAYLISTS><NODE Type="0" Name="ROOT">
+    <NODE Name="Album" Type="1"><TRACK Key="1"/><TRACK Key="4"/><TRACK Key="5"/></NODE>
+  </NODE></PLAYLISTS>
+</DJ_PLAYLISTS>
+"""
+
+
+def test_track_keys_match_discogs_spelling():
+    release = {"artists": [{"name": "Daft Punk*"}],
+               "tracklist": [{"type_": "heading", "title": "Side A"},
+                             {"type_": "track", "title": "Around The World (Edit)"},
+                             {"type_": "track", "title": "Pay Me", "artists": [{"name": "Julien (2)"}]}]}
+    assert dg.tracklist_keys(release) == {("daftpunk", "aroundtheworld"), ("julien", "payme")}
+    assert dg.track_key("Daft Punk", "Around the World (Original Mix)") == ("daftpunk", "aroundtheworld")
+
+
+def test_bundles_prefers_the_biggest_shared_record():
+    hits = {1: {("master", 10), ("master", 11)}, 2: {("master", 11)}, 3: {("master", 11), ("release", 7)},
+            4: {("release", 7)}, 5: {("master", 99)}}
+    assert dg.bundles(hits) == {1: ("master", 11), 2: ("master", 11), 3: ("master", 11)}  # 4 alone on 7
+
+
+def test_owned_tracks_skip_search_and_albums_beat_singles(lib, make_config, monkeypatch):
+    xml = lib / "rekordbox.xml"
+    xml.write_text(ALBUM_XML, encoding="utf-8")
+    rb.import_xml(xml)
+    fake = FakeDiscogs()
+    fake.collection = [{"id": 500, "basic_information": {"master_id": 50}}]
+    base = fake.get
+    searched = []
+
+    def get(path, **params):
+        if path == "/releases/500":
+            return {"master_id": 50, "title": "Homework", "artists": [{"name": "Daft Punk"}],
+                    "tracklist": [{"type_": "track", "title": "Around The World"}]}
+        if path == "/database/search":
+            searched.append(params["track"])
+            if params["track"] == "Coatbridge" and params["type"] == "master":
+                return {"results": [{"id": 11, "type": "master", "title": "Ian Pooley - The Times"}]}
+        if path == "/masters/11/versions":
+            return {"versions": [{"id": 111}]}
+        if path == "/marketplace/stats/111":
+            return {"num_for_sale": 1, "lowest_price": {"value": 20.0}}
+        return base(path, **params)
+
+    fake.get = get
+    monkeypatch.setattr(dg, "client_from_config", lambda config: fake)
+    config = make_config(lib, rekordbox={"xml_path": str(xml)}, discogs={"playlists": ["Album"]})
+    dg.match(config)
+    by_title = {m.song.title: m for m in db.DiscogsMatch.select()}
+    assert by_title["Around The World"].status == "owned" and "Around The World" not in searched
+    assert by_title["Chord Memory"].master_id == by_title["Coatbridge"].master_id == 11  # not the single
+    dg.want(config, dry_run=False)
+    puts = [(p, params["notes"]) for m, p, params in fake.calls if m == "PUT"]
+    ids = sorted(str(by_title[t].song_id) for t in ("Chord Memory", "Coatbridge"))
+    assert [(p, sorted(n.removeprefix(dg.WANT_NOTE_PREFIX).split(","))) for p, n in puts] \
+        == [("/users/me/wants/111", ids)]

@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 DB_NAME = "dj_sync.db"  # kept so the existing library database is reused as is
 
 # Song.state / DiscogsMatch.status values
-DISCOGS_STATUSES = ("pending", "matched", "ambiguous", "none", "skipped")
+DISCOGS_STATUSES = ("pending", "matched", "ambiguous", "none", "skipped", "owned")
 
 database = SqliteDatabase(None)
 
@@ -168,7 +168,21 @@ class DiscogsCandidate(BaseModel):
         indexes = ((("match", "release_id"), True),)
 
 
-MODELS = [File, YtTrack, Playlist, PlaylistTrack, Move, Song, DiscogsMatch, DiscogsCandidate]
+class DiscogsHit(BaseModel):
+    """A group (master, or release without one) a song search found: finds shared albums."""
+
+    match = ForeignKeyField(DiscogsMatch, on_delete="CASCADE", backref="hits")
+    kind = CharField()  # master | release
+    group_id = IntegerField()
+    title = TextField()
+
+    class Meta:
+        table_name = "discogs_hits"
+        indexes = ((("match", "kind", "group_id"), True),)
+
+
+MODELS = [File, YtTrack, Playlist, PlaylistTrack, Move, Song, DiscogsMatch, DiscogsCandidate,
+          DiscogsHit]
 
 
 def _add_missing_columns() -> None:

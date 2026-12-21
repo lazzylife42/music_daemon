@@ -101,8 +101,8 @@ class Price:
 
 def search_terms(artist: str, title: str) -> tuple[str, str]:
     """(first artist, bare title) as Discogs indexes them."""
-    if not artist.strip() and " - " in title:
-        artist, title = title.split(" - ", 1)
+    if " - " in title and (not artist.strip() or normalize(title.split(" - ", 1)[0]) == normalize(artist)):
+        artist, title = title.split(" - ", 1)  # "Artist - Title" in the title field
     first = re.split(r"\s*(?:,|&|/|\bx\b|\bfeat\b\.?|\bft\b\.?|\bvs\b\.?)\s*", artist.strip(),
                      maxsplit=1, flags=re.IGNORECASE)[0]
     return first.strip(), strip_featuring(strip_original_mix(title)).strip()
@@ -129,6 +129,39 @@ def pick_group(found: list[dict], track: str) -> tuple[str, dict | None]:
     named = [g for g in found
              if want in {normalize(part) for part in g["title"].split(" - ", 1)[-1].split(" / ")}]
     return ("matched", named[0]) if len(named) == 1 else ("ambiguous", None)
+
+
+def track_key(artist: str, title: str) -> tuple[str, str]:
+    """(first artist, title without brackets), normalized: how a song is found in a tracklist."""
+    artist, track = search_terms(artist, title)
+    artist = re.sub(r"\s*\(\d+\)$", "", artist.replace("*", ""))  # Discogs "Name (2)", "Name*"
+    return normalize(artist), normalize(re.sub(r"\s*[(\[].*$", "", track) or track)
+
+
+def tracklist_keys(release: dict) -> set[tuple[str, str]]:
+    """track_key of every track of a release, under each of its artists."""
+    keys = set()
+    for t in release.get("tracklist", []):
+        if t.get("type_", "track") != "track":
+            continue
+        for a in t.get("artists") or release.get("artists", []):
+            keys.add(track_key(a["name"], t["title"]))
+    return keys
+
+
+def bundles(hits: dict[int, set[tuple[str, int]]]) -> dict[int, tuple[str, int]]:
+    """{match id: group} for groups holding 2 songs or more, biggest first: one album
+    rather than several singles. hits: {match id: groups its search found}."""
+    holders: dict[tuple[str, int], set[int]] = {}
+    for match_id, groups_found in hits.items():
+        for g in groups_found:
+            holders.setdefault(g, set()).add(match_id)
+    out: dict[int, tuple[str, int]] = {}
+    for g, ids in sorted(holders.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        free = ids - out.keys()
+        if len(free) >= 2:
+            out.update(dict.fromkeys(free, g))
+    return out
 
 
 def cheapest(prices: list[Price], n: int) -> list[Price]:
@@ -220,11 +253,23 @@ def match(config: dict, limit: int | None = None) -> int:
     known = {m.song_id for m in db.DiscogsMatch.select(db.DiscogsMatch.song)}
     todo = [s for s in songs if s.id not in known][:limit]
     logger.info("Discogs: %d playlist song(s), %d to search", len(songs), len(todo))
+    have = collection_tracks(client) if todo else {}
     for n, song in enumerate(todo, start=1):
-        status, group = pick_group(search(client, song), search_terms(song.artist, song.title)[1])
-        db.DiscogsMatch.create(song=song, status=status, **_group_ids(group))
+        group = have.get(track_key(song.artist, song.title))
+        if group:
+            db.DiscogsMatch.create(song=song, status="owned", **_group_ids(group))
+            logger.info("[%d/%d] %s - %s: already owned (%s)", n, len(todo), song.artist,
+                        song.title, group["title"])
+            continue
+        found = search(client, song)
+        status, group = pick_group(found, search_terms(song.artist, song.title)[1])
+        with db.database.atomic():
+            m = db.DiscogsMatch.create(song=song, status=status, **_group_ids(group))
+            for g in found:
+                db.DiscogsHit.create(match=m, kind=g["kind"], group_id=g["id"], title=g["title"])
         logger.info("[%d/%d] %s - %s: %s%s", n, len(todo), song.artist, song.title, status,
                     f" ({group['kind']} {group['id']})" if group else "")
+    bundle_songs()
     unpriced = list(db.DiscogsMatch.select().where(
         (db.DiscogsMatch.status == "matched") & db.DiscogsMatch.checked_at.is_null())
         .where(db.DiscogsMatch.song.in_([s.id for s in songs])))
@@ -241,6 +286,41 @@ def match(config: dict, limit: int | None = None) -> int:
         logger.info("[%d/%d] %s: %s", n, len(unpriced), m.song.title,
                     ", ".join(f"{p.lowest_price:.2f} EUR" for p in best) or "no vinyl for sale")
     return 0
+
+
+def collection_tracks(client: DiscogsClient) -> dict[tuple[str, str], dict]:
+    """{track_key: group} of every track of the records already in the collection."""
+    user = client.get("/oauth/identity")["username"]
+    out: dict[tuple[str, str], dict] = {}
+    # shortcut: one request per record on each run, cache tracklists if the collection grows big
+    for item in client.pages(f"/users/{user}/collection/folders/0/releases", "releases"):
+        release = client.get(f"/releases/{item['id']}")
+        master = release.get("master_id")
+        group = {"kind": "master" if master else "release", "id": master or item["id"],
+                 "title": release.get("title", "")}
+        out.update(dict.fromkeys(tracklist_keys(release), group))
+    logger.info("Collection: %d record(s), %d track(s) owned", len({g["id"] for g in out.values()}),
+                len(out))
+    return out
+
+
+def bundle_songs() -> None:
+    """Point songs not priced yet at an album found for 2 of them or more."""
+    open_matches = {m.id: m for m in db.DiscogsMatch.select().where(
+        db.DiscogsMatch.status.in_(("matched", "ambiguous")) & db.DiscogsMatch.checked_at.is_null())}
+    hits: dict[int, set[tuple[str, int]]] = {}
+    titles: dict[tuple[str, int], str] = {}
+    for h in db.DiscogsHit.select().where(db.DiscogsHit.match.in_(list(open_matches))):
+        hits.setdefault(h.match_id, set()).add((h.kind, h.group_id))
+        titles[(h.kind, h.group_id)] = h.title
+    chosen = bundles(hits)
+    for match_id, (kind, group_id) in chosen.items():
+        m = open_matches[match_id]
+        ids = _group_ids({"kind": kind, "id": group_id})
+        m.master_id, m.release_id, m.status = ids["master_id"], ids["release_id"], "matched"
+        m.save()
+    for g in set(chosen.values()):
+        logger.info("one record for %d songs: %s", list(chosen.values()).count(g), titles[g])
 
 
 def _group_ids(group: dict | None) -> dict:
@@ -263,8 +343,8 @@ def choose_group(client: DiscogsClient, m: db.DiscogsMatch, group: dict | None,
     return best
 
 
-def _want_note(match: db.DiscogsMatch) -> str:
-    return f"{WANT_NOTE_PREFIX}{match.song_id}"
+def _want_note(cands: list[db.DiscogsCandidate]) -> str:
+    return WANT_NOTE_PREFIX + ",".join(str(c.match.song_id) for c in cands)
 
 
 def want(config: dict, dry_run: bool) -> int:
@@ -277,16 +357,22 @@ def want(config: dict, dry_run: bool) -> int:
         db.DiscogsCandidate.wantlist_added_at.is_null()
         & db.DiscogsCandidate.owned_at.is_null()
         & db.DiscogsCandidate.match.not_in(owned)))
-    for c in todo:
+    by_release: dict[int, list[db.DiscogsCandidate]] = {}
+    for c in todo:  # an album wanted for several songs is added once
+        by_release.setdefault(c.release_id, []).append(c)
+    for release_id, cands in by_release.items():
+        titles = ", ".join(c.match.song.title for c in cands)
         if dry_run:
-            logger.info("would want release %d (%s EUR) for %s", c.release_id,
-                        c.lowest_price, c.match.song.title)
+            logger.info("would want release %d (%s EUR) for %s", release_id,
+                        cands[0].lowest_price, titles)
             continue
-        client.request("PUT", f"/users/{user}/wants/{c.release_id}", notes=_want_note(c.match))
-        c.wantlist_added_at = now_iso()
-        c.save()
+        client.request("PUT", f"/users/{user}/wants/{release_id}", notes=_want_note(cands))
+        with db.database.atomic():
+            for c in cands:
+                c.wantlist_added_at = now_iso()
+                c.save()
     logger.info("%s %d release(s) to the wantlist of %s", "Would add" if dry_run else "Added",
-                len(todo), user)
+                len(by_release), user)
     return 0
 
 
