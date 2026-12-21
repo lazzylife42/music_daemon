@@ -80,7 +80,7 @@ def test_library_path_must_exist(tmp_path):
         ("discogs", {"min_condition": "Good"}, "min_condition"),
         ("discogs", {"max_candidates": 0}, "max_candidates"),
         ("discogs", {"max_candidates": 11}, "max_candidates"),
-        ("discogs", {"min_play_count": -1}, "min_play_count"),
+        ("discogs", {"playlists": "House"}, "playlists"),
         ("discogs", {"token_env": ""}, "token_env"),
     ],
 )

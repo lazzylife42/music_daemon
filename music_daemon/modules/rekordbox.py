@@ -153,6 +153,23 @@ def load_rekordbox_ids(xml_path: str | Path) -> dict[str, str]:
     return ids
 
 
+def playlist_song_keys(xml_path: str | Path, names: list[str]) -> set[tuple[str, str]]:
+    """(artist_key, title_key) of the tracks in the named playlists (any folder)."""
+    try:
+        root = ET.parse(xml_path).getroot()
+    except (ET.ParseError, OSError) as exc:
+        raise ValueError(f"Cannot read Rekordbox XML {xml_path}: {exc}") from exc
+    key_of = {t.get("TrackID"): song_key(t.get("Artist") or "", t.get("Name") or "")
+              for t in root.iterfind("COLLECTION/TRACK")}
+    nodes = {n: [p for p in root.iterfind(".//PLAYLISTS//NODE[@Type='1']") if p.get("Name") == n]
+             for n in names}
+    for name, found in nodes.items():
+        if len(found) != 1:
+            raise ValueError(f"Rekordbox playlist {name!r}: {len(found)} found, need exactly one")
+    return {key_of[t.get("Key")] for found in nodes.values() for t in found[0].iterfind("TRACK")
+            if t.get("Key") in key_of and key_of[t.get("Key")][1]}
+
+
 def load_rekordbox_paths(xml_path: str | Path | None) -> frozenset[str]:
     """Files referenced in Rekordbox (never pruned, preferred as best copy). Empty without XML."""
     return frozenset(load_rekordbox_ids(xml_path)) if xml_path else frozenset()

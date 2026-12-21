@@ -1,0 +1,157 @@
+import pytest
+
+from music_daemon import db
+from music_daemon.modules import discogs as dg
+from music_daemon.modules import rekordbox as rb
+
+XML = """<?xml version="1.0" encoding="UTF-8"?>
+<DJ_PLAYLISTS Version="1.0.0">
+  <COLLECTION Entries="3">
+    <TRACK TrackID="1" Name="Chord Memory" Artist="Ian Pooley" PlayCount="9"/>
+    <TRACK TrackID="2" Name="Bell Biv DeVoe - Poison" Artist="" PlayCount="2"/>
+    <TRACK TrackID="3" Name="Not House" Artist="Someone" PlayCount="40"/>
+  </COLLECTION>
+  <PLAYLISTS><NODE Type="0" Name="ROOT">
+    <NODE Type="0" Name="2K26"><NODE Name="House" Type="1"><TRACK Key="1"/><TRACK Key="2"/></NODE></NODE>
+    <NODE Name="Trap" Type="1"><TRACK Key="3"/></NODE>
+  </NODE></PLAYLISTS>
+</DJ_PLAYLISTS>
+"""
+
+
+class FakeDiscogs:
+    """Answers the endpoints the module calls, records writes."""
+
+    def __init__(self):
+        self.calls = []
+        self.collection = []
+
+    def get(self, path, **params):
+        if path == "/oauth/identity":
+            return {"username": "me"}
+        if path == "/database/search":
+            if params["artist"] == "Ian Pooley" and params["type"] == "master":
+                return {"results": [{"id": 10, "type": "master", "title": "Ian Pooley - Chord Memory"},
+                                    {"id": 11, "type": "master", "title": "Ian Pooley - The Times"}]}
+            if params["artist"] == "Bell Biv DeVoe" and params["type"] == "release":
+                return {"results": [{"id": 201, "type": "release", "master_id": 0,
+                                     "title": "Bell Biv DeVoe - Poison"}]}
+            return {"results": []}
+        if path == "/masters/10/versions":
+            return {"versions": [{"id": 101}, {"id": 102}, {"id": 103}]}
+        if path.startswith("/marketplace/stats/"):
+            rid = int(path.rsplit("/", 1)[1])
+            return {101: {"num_for_sale": 3, "lowest_price": {"value": 12.0}},
+                    102: {"num_for_sale": 0, "lowest_price": None},
+                    103: {"num_for_sale": 1, "lowest_price": {"value": 8.5}},
+                    201: {"num_for_sale": 2, "lowest_price": {"value": 4.0}}}[rid]
+        raise AssertionError(path)
+
+    def pages(self, path, key, **params):
+        return self.collection
+
+    def request(self, method, path, **params):
+        self.calls.append((method, path, params))
+        return {}
+
+
+@pytest.fixture
+def setup(lib, make_config, monkeypatch):
+    xml = lib / "rekordbox.xml"
+    xml.write_text(XML, encoding="utf-8")
+    rb.import_xml(xml)
+    fake = FakeDiscogs()
+    monkeypatch.setattr(dg, "client_from_config", lambda config: fake)
+    config = make_config(lib, rekordbox={"xml_path": str(xml)},
+                         discogs={"playlists": ["House"], "max_candidates": 2})
+    return config, fake
+
+
+def test_search_terms():
+    assert dg.search_terms("", "Bell Biv DeVoe - Poison") == ("Bell Biv DeVoe", "Poison")
+    assert dg.search_terms("AceMo, John FM", "Where They At (feat. John FM)") == ("AceMo", "Where They At")
+    assert dg.search_terms("Mylo", "Drop the Pressure (Original Mix)") == ("Mylo", "Drop the Pressure")
+
+
+def test_groups_and_pick():
+    found = dg.groups([{"id": 5, "type": "release", "master_id": 1, "title": "Madonna - Into The Groove / Holiday"},
+                       {"id": 6, "type": "release", "master_id": 1, "title": "Madonna - Into The Groove / Holiday"},
+                       {"id": 7, "type": "release", "master_id": 0, "title": "Madonna - Like A Virgin"}])
+    assert [(g["kind"], g["id"]) for g in found] == [("master", 1), ("release", 7)]
+    assert dg.pick_group([], "X") == ("none", None)
+    assert dg.pick_group(found, "Into the Groove")[1]["id"] == 1
+    two = found + [{"kind": "master", "id": 3, "title": "Madonna - Into The Groove"}]
+    assert dg.pick_group(two, "Into the Groove") == ("ambiguous", None)
+
+
+def test_parse_discogs_url():
+    assert dg.parse_discogs_url("https://www.discogs.com/fr/master/703667-Cajmere-Midnight")["id"] == 703667
+    assert dg.parse_discogs_url("https://www.discogs.com/release/42-X")["kind"] == "release"
+    assert dg.parse_discogs_url("12") is None
+
+
+def test_group_never_on_vinyl_goes_to_review(setup):
+    config, fake = setup
+    fake_versions = fake.get
+    fake.get = lambda path, **p: {"versions": []} if path == "/masters/10/versions" else fake_versions(path, **p)
+    dg.match(config)
+    assert db.DiscogsMatch.get(db.DiscogsMatch.master_id == 10).status == "ambiguous"
+
+
+def test_cheapest_keeps_pressings_for_sale():
+    prices = [dg.Price(1, 2, 20.0), dg.Price(2, 0, None), dg.Price(3, 1, 5.0), dg.Price(4, 1, 9.0)]
+    assert [p.release_id for p in dg.cheapest(prices, 2)] == [3, 4]
+
+
+def test_playlist_song_keys_reads_nested_playlists(tmp_path):
+    xml = tmp_path / "rb.xml"
+    xml.write_text(XML, encoding="utf-8")
+    assert len(rb.playlist_song_keys(xml, ["House"])) == 2
+    with pytest.raises(ValueError, match="Nope"):
+        rb.playlist_song_keys(xml, ["Nope"])
+
+
+def test_match_want_owned_cycle(setup):
+    config, fake = setup
+    dg.match(config)
+    status = {m.song.title: m.status for m in db.DiscogsMatch.select()}
+    assert status == {"Chord Memory": "matched", "Bell Biv DeVoe - Poison": "matched"}  # Trap ignored
+    poison = db.DiscogsMatch.get(db.DiscogsMatch.release_id == 201)  # no master: the release
+    assert [c.release_id for c in poison.candidates] == [201]
+    poison.delete_instance()  # the rest follows the master path
+    chord = db.DiscogsMatch.get(db.DiscogsMatch.status == "matched")
+    assert [(c.release_id, c.lowest_price) for c in chord.candidates.order_by(db.DiscogsCandidate.lowest_price)] \
+        == [(103, 8.5), (101, 12.0)]
+
+    dg.match(config)  # resumes: only the deleted song is searched again
+    assert db.DiscogsMatch.select().count() == 2
+    db.DiscogsMatch.get(db.DiscogsMatch.release_id == 201).delete_instance()
+
+    dg.want(config, dry_run=True)
+    assert fake.calls == []
+    dg.want(config, dry_run=False)
+    assert sorted(p for m, p, _ in fake.calls) == ["/users/me/wants/101", "/users/me/wants/103"]
+    assert all(params["notes"] == f"{dg.WANT_NOTE_PREFIX}{chord.song_id}" for _, _, params in fake.calls)
+
+    fake.calls.clear()
+    fake.collection = [{"id": 999, "basic_information": {"master_id": 10}}]  # another pressing
+    dg.owned(config, dry_run=True)
+    assert fake.calls == []
+    dg.owned(config, dry_run=False)
+    assert sorted(p for m, p, _ in fake.calls if m == "DELETE") == ["/users/me/wants/101",
+                                                                    "/users/me/wants/103"]
+    fake.calls.clear()
+    dg.want(config, dry_run=False)  # owned: never wanted again
+    dg.owned(config, dry_run=False)
+    assert fake.calls == []
+
+
+def test_missing_token_is_an_error(lib, make_config, monkeypatch):
+    monkeypatch.delenv("DISCOGS_TOKEN", raising=False)
+    with pytest.raises(ValueError, match="DISCOGS_TOKEN"):
+        dg.client_from_config(make_config(lib))
+
+
+def test_empty_playlists_is_an_error(lib, make_config):
+    with pytest.raises(ValueError, match="discogs.playlists"):
+        dg.target_songs(make_config(lib))

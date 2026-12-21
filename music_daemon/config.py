@@ -31,9 +31,8 @@ DEFAULTS = {
         "engine": "librosa",
     },
     "discogs": {
-        "username": None,
+        "playlists": [],  # Rekordbox playlist names whose songs are looked up
         "token_env": "DISCOGS_TOKEN",  # the token itself never lives in the config file
-        "min_play_count": 1,
         "max_candidates": 4,
         "min_condition": "VG",
     },
@@ -111,7 +110,9 @@ def _validate_sync(config: dict) -> None:
 
 def _validate_discogs(config: dict) -> None:
     discogs = config["discogs"]
-    _require_int("discogs", "min_play_count", discogs["min_play_count"], 0)
+    names = discogs["playlists"]
+    if not isinstance(names, list) or not all(isinstance(n, str) and n for n in names):
+        raise ValueError("discogs.playlists must be a list of Rekordbox playlist names")
     _require_int("discogs", "max_candidates", discogs["max_candidates"], 1, 10)
     if discogs["min_condition"] not in DISCOGS_CONDITIONS:
         raise ValueError(

@@ -145,6 +145,7 @@ class DiscogsMatch(BaseModel):
 
     song = ForeignKeyField(Song, unique=True, on_delete="CASCADE", backref="discogs")
     master_id = IntegerField(null=True)
+    release_id = IntegerField(null=True)  # a vinyl release with no master (many 12" singles)
     status = CharField(default="pending")  # see DISCOGS_STATUSES
     checked_at = CharField(null=True)
 

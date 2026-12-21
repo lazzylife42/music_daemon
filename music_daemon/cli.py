@@ -11,7 +11,7 @@ import click
 
 from music_daemon import db
 from music_daemon.config import DEFAULT_CONFIG_PATH, load_config
-from music_daemon.modules import analyzer, downloader, rekordbox, scanner
+from music_daemon.modules import analyzer, discogs, downloader, rekordbox, scanner
 
 logger = logging.getLogger("music_daemon")
 LOG_FORMAT = "%(asctime)s [%(threadName)s] %(levelname)s %(message)s"
@@ -192,6 +192,70 @@ def review(ctx: click.Context, include_answered: bool) -> None:
                + ("" if not linked else " (m3u8 updated on the next sync yt)"))
 
 
+@main.group("discogs")
+def discogs_group() -> None:
+    """Vinyl pressings of the songs in discogs.playlists (token from DISCOGS_TOKEN)."""
+
+
+@discogs_group.command("match")
+@click.option("--limit", type=click.IntRange(1), help="Search at most this many new songs.")
+@click.pass_context
+def discogs_match(ctx: click.Context, limit: int | None) -> None:
+    """Find each song's master and its cheapest vinyl pressings (reads Discogs only)."""
+    ctx.exit(discogs.match(ctx.obj["config"], limit))
+
+
+@discogs_group.command("review")
+@click.pass_context
+def discogs_review(ctx: click.Context) -> None:
+    """Pick the master of songs found on several (or never on vinyl), one by one."""
+    config = ctx.obj["config"]
+    client = discogs.client_from_config(config)
+    todo = list(db.DiscogsMatch.select().where(db.DiscogsMatch.status == "ambiguous"))
+    if not todo:
+        click.echo("Nothing to review")
+        return
+    for n, m in enumerate(todo, start=1):
+        click.echo(f"\n[{n}/{len(todo)}] {m.song.artist} - {m.song.title}")
+        results = discogs.search(client, m.song)
+        for i, r in enumerate(results, start=1):
+            click.echo(f"  {i}. {r['title']} ({r['kind']}, {r.get('year') or '?'}, "
+                       f"{', '.join(r.get('format', [])[:2])})  https://www.discogs.com{r['uri']}")
+        choices = [str(i) for i in range(1, len(results) + 1)] + ["n", "s", "q"]
+        while True:
+            answer = click.prompt("  number, or a Discogs master/release link, "
+                                  "n = no vinyl wanted, s = skip, q = quit").strip()
+            if answer in choices or discogs.parse_discogs_url(answer):
+                break
+            click.echo("  not a choice nor a Discogs link")
+        if answer == "q":
+            break
+        if answer == "s":
+            continue
+        group = (None if answer == "n" else results[int(answer) - 1] if answer.isdigit()
+                 else discogs.parse_discogs_url(answer))
+        best = discogs.choose_group(client, m, group, config["discogs"]["max_candidates"])
+        if group:
+            click.echo("  " + (", ".join(f"{p.lowest_price:.2f} EUR" for p in best)
+                               or "no vinyl for sale now"))
+
+
+@discogs_group.command("want")
+@dry_run_option
+@click.pass_context
+def discogs_want(ctx: click.Context, dry_run: bool) -> None:
+    """Add the candidates of songs not owned yet to your Discogs wantlist."""
+    ctx.exit(discogs.want(ctx.obj["config"], dry_run))
+
+
+@discogs_group.command("owned")
+@dry_run_option
+@click.pass_context
+def discogs_owned(ctx: click.Context, dry_run: bool) -> None:
+    """Read your collection: bought songs drop the other pressings from the wantlist."""
+    ctx.exit(discogs.owned(ctx.obj["config"], dry_run))
+
+
 @main.command()
 @click.pass_context
 def tui(ctx):
@@ -238,6 +302,13 @@ def print_stats(library: Path) -> None:
     songs = db.Song.select().count()
     if songs:
         click.echo(f"Songs (Rekordbox): {songs}, {db.Song.select().where(db.Song.play_count > 0).count()} played")
+    matches = {r["status"]: r["n"] for r in _rows(
+        "SELECT status, COUNT(*) AS n FROM discogs_matches GROUP BY status")}
+    if matches:
+        wanted = db.DiscogsCandidate.select().where(db.DiscogsCandidate.wantlist_added_at.is_null(False)).count()
+        owned = db.DiscogsCandidate.select().where(db.DiscogsCandidate.owned_at.is_null(False)).count()
+        click.echo("Discogs: " + ", ".join(f"{n} {s}" for s, n in sorted(matches.items()))
+                   + f"; {wanted} in wantlist, {owned} owned")
 
     playlists = _rows(
         "SELECT p.name, p.last_synced, "
