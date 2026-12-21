@@ -3,6 +3,7 @@
 import difflib
 import json
 import logging
+import os
 import shutil
 from collections.abc import Callable
 from dataclasses import replace
@@ -21,7 +22,16 @@ from music_daemon.utils.audio import (
     pair_similarity,
     read_audio_file,
 )
-from music_daemon.utils.tags import nfc, normalize, strip_featuring, strip_original_mix, variant_signature
+from music_daemon.utils.tags import (
+    HEX_DUMP_RE,
+    clean_stem,
+    nfc,
+    normalize,
+    strip_featuring,
+    strip_original_mix,
+    variant_words,
+    words,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +49,9 @@ MTIME_TOLERANCE_S = 60  # modification times closer than this count as the same 
 CUTOFF_TOLERANCE_HZ = 1000  # cutoffs closer than this count as the same quality
 REVIEW_CUTOFF = 0.6  # title similarity to suggest a local file in review (a human decides)
 REVIEW_MAX = 5
+INSTRUMENTAL_WORDS = {"instrumental", "instru", "inst", "acapella", "acappella"}
+MASTER_WORDS = {"master", "mastered"}
+PREMASTER_WORDS = {"mix", "premaster", "6db"}  # a mixdown, or its -6 dB headroom export
 
 
 def now_iso() -> str:
@@ -131,9 +144,20 @@ def make_rank(library_dir: Path, priority: list[str]) -> Callable[[Path], int]:
     return rank
 
 
-def _variants(f: AudioFile) -> frozenset[str]:
-    """Variant words (remix, instrumental, live...) of a file name and its title tags."""
-    return frozenset().union(*(variant_signature(k) for k in f.title_keys))
+def _is_instrumental(f: AudioFile) -> bool:
+    """Instrumental / acapella from the file name, or from a (truncated name's) title tag."""
+    return bool(words(f.path.stem) & INSTRUMENTAL_WORDS) or any(
+        w in k for k in f.title_keys for w in ("instrumental", "acapella", "acappella"))
+
+
+def _master_over_mix(a: AudioFile, b: AudioFile) -> bool:
+    """A master beats its premaster (mix, -6db), whatever their bitrates (24 bit is no better)."""
+    wa, wb = words(a.path.stem), words(b.path.stem)
+    return bool(wa & MASTER_WORDS) and bool(wb & PREMASTER_WORDS) and not wb & MASTER_WORDS
+
+
+def _hex_dump(f: AudioFile) -> bool:
+    return bool(HEX_DUMP_RE.match(f.path.name))
 
 
 class LibraryIndex:
@@ -215,7 +239,8 @@ class LibraryIndex:
             return i
 
         for i, j, _score in matching_pairs([f.fingerprint for f in prints]):
-            if abs(prints[i].duration - prints[j].duration) <= TITLE_DUP_SECONDS:
+            if (abs(prints[i].duration - prints[j].duration) <= TITLE_DUP_SECONDS
+                    and _is_instrumental(prints[i]) == _is_instrumental(prints[j])):
                 parent[root(i)] = root(j)
         clusters: dict[int, list[AudioFile]] = {}
         for i, f in enumerate(prints):
@@ -224,7 +249,10 @@ class LibraryIndex:
             self._close_cluster(sorted(cluster, key=lambda f: str(f.path)), self.audio_duplicates)
 
     @staticmethod
-    def _prints_differ(a: AudioFile, b: AudioFile) -> bool:
+    def _other_version(a: AudioFile, b: AudioFile) -> bool:
+        """Instrumental vs vocal (prints alike, songs not), or fingerprints that differ."""
+        if _is_instrumental(a) != _is_instrumental(b):
+            return True
         return bool(a.fingerprint and b.fingerprint) and (
             pair_similarity(a.fingerprint, b.fingerprint) < FP_MIN_SIMILARITY
         )
@@ -239,7 +267,7 @@ class LibraryIndex:
         for f in cluster:
             if f is best:
                 continue
-            if self._prints_differ(f, best):
+            if self._other_version(f, best):
                 self.other_versions.append((f, best))
             else:
                 out.append((f, best))
@@ -247,8 +275,10 @@ class LibraryIndex:
     def _tie(self, a: AudioFile, b: AudioFile) -> bool:
         """Nothing decides between the two copies."""
         return (
-            not self._cutoff_gap(a, b)
+            not (_master_over_mix(a, b) or _master_over_mix(b, a))
+            and not self._cutoff_gap(a, b)
             and a.bitrate == b.bitrate
+            and _hex_dump(a) == _hex_dump(b)
             and self.is_pinned(a.path) == self.is_pinned(b.path)
             and self.rank(a.path) == self.rank(b.path)
             and not self._age_gap(a, b)
@@ -266,9 +296,7 @@ class LibraryIndex:
         return self._movable(self.title_duplicates)
 
     def movable_audio_duplicates(self) -> list[tuple[AudioFile, AudioFile]]:
-        """A print does not hear mix vs master, vocal vs instrumental: names must agree too."""
-        return [(lo, win) for lo, win in self._movable(self.audio_duplicates)
-                if _variants(lo) == _variants(win)]
+        return self._movable(self.audio_duplicates)
 
     @staticmethod
     def _cutoff_gap(a: AudioFile, b: AudioFile) -> bool:
@@ -292,6 +320,8 @@ class LibraryIndex:
         return nfc(path) in self.pinned
 
     def _better(self, a: AudioFile, b: AudioFile) -> bool:
+        if _master_over_mix(a, b) or _master_over_mix(b, a):
+            return _master_over_mix(a, b)
         if self._cutoff_gap(a, b):
             return a.cutoff_hz > b.cutoff_hz
         if self._bitrate_gap(a, b):
@@ -299,6 +329,8 @@ class LibraryIndex:
         pin_a, pin_b = not self.is_pinned(a.path), not self.is_pinned(b.path)  # False (pinned) wins
         if pin_a != pin_b:
             return pin_b
+        if _hex_dump(a) != _hex_dump(b):
+            return _hex_dump(b)
         rank_a, rank_b = self.rank(a.path), self.rank(b.path)
         if rank_a != rank_b:
             return rank_a < rank_b
@@ -320,7 +352,7 @@ class LibraryIndex:
         keys = {normalize(t) for t in (title, short, f"{artist} {title}", f"{artist} {short}")} - {""}
         if not keys:
             return []
-        wanted = frozenset().union(*(variant_signature(k) for k in keys))
+        wanted = variant_words(title)
         best: dict[Path, tuple[float, AudioFile]] = {}
         for key, f in self.by_key.items():
             score = 0.0
@@ -331,7 +363,7 @@ class LibraryIndex:
             if score >= REVIEW_CUTOFF and score > best.get(f.path, (0.0, f))[0]:
                 best[f.path] = (score, f)
         ranked = sorted(best.values(), key=lambda sf: (-sf[0], str(sf[1].path)))[:REVIEW_MAX]
-        return [(score, f, _variants(f) != wanted) for score, f in ranked]
+        return [(score, f, variant_words(f.path.stem) != wanted) for score, f in ranked]
 
     def resolve(self, video_id: str, title: str) -> AudioFile | None:
         found = self.by_id.get(video_id)
@@ -351,6 +383,7 @@ def prune_duplicates(index: LibraryIndex, library_dir: Path, run_id: str) -> int
     pairs += [(lo, win, "same artist, title, duration") for lo, win in index.movable_title_duplicates()]
     pairs += [(lo, win, "same audio fingerprint") for lo, win in index.movable_audio_duplicates()]
     moved = 0
+    moved_for: dict[Path, list[AudioFile]] = {}
     for dup, best, why in pairs:
         if index.is_pinned(dup.path):
             logger.warning("Kept (referenced in Rekordbox, relink needed to use %s): %s",
@@ -372,19 +405,56 @@ def prune_duplicates(index: LibraryIndex, library_dir: Path, run_id: str) -> int
             continue
         delete_files([str(dup.path)])
         moved += 1
+        moved_for.setdefault(best.path, []).append(dup)
         logger.debug("duplicate moved (%s, %d kb/s): %s -> %s (kept %s)",
                      why, dup.bitrate // 1000, dup.path, dest, best.path)
+    for kept, losers in moved_for.items():
+        new_name = better_name(kept, losers, index)
+        if new_name:
+            _rename(kept, kept.with_name(new_name), run_id)
     return moved
 
 
+def better_name(kept: Path, losers: list[AudioFile], index: LibraryIndex) -> str | None:
+    """A dump-named copy that won loses its prefix, and takes the full name of a copy it
+    replaced when that name holds all its words (dump names are cut at about 30 characters).
+    Never for a file Rekordbox references: its cues would be lost."""
+    if not HEX_DUMP_RE.match(kept.name) or index.is_pinned(kept):
+        return None
+    stem = clean_stem(kept.stem)
+    needed = {w for w in words(stem) if not w.isdigit()}  # track numbers differ between sources
+    fuller = [clean_stem(lo.path.stem) for lo in losers
+              if not HEX_DUMP_RE.match(lo.path.name) and needed <= words(lo.path.stem)]
+    stem = max(fuller, key=len, default=stem)
+    return f"{stem}{kept.suffix}" if stem else None
+
+
+def _rename(src: Path, dest: Path, run_id: str) -> None:
+    if dest.exists():
+        logger.warning("Not renamed, %s already exists: %s", dest.name, src)
+        return
+    move = db.Move.create(run_id=run_id, src=str(src), dest=str(dest), reason="rename",
+                          moved_at=now_iso())
+    try:
+        os.rename(src, dest)
+    except OSError as exc:
+        move.delete_instance()
+        logger.error("Cannot rename %s: %s", src, exc)
+        return
+    delete_files([str(src)])
+    db.YtTrack.update(path=str(dest)).where(db.YtTrack.path == str(src)).execute()
+    logger.info("renamed: %s -> %s", src.name, dest.name)
+
+
 def last_prune_moves() -> list[db.Move]:
-    last = (db.Move.select().where((db.Move.reason == "duplicate") & db.Move.undone_at.is_null())
+    """Moves and renames of the last prune run, last first (renames are undone before moves)."""
+    prune = db.Move.reason.in_(("duplicate", "rename"))
+    last = (db.Move.select().where(prune & db.Move.undone_at.is_null())
             .order_by(db.Move.id.desc()).first())
     if last is None:
         return []
     return list(db.Move.select()
-                .where((db.Move.run_id == last.run_id) & (db.Move.reason == "duplicate")
-                       & db.Move.undone_at.is_null())
+                .where((db.Move.run_id == last.run_id) & prune & db.Move.undone_at.is_null())
                 .order_by(db.Move.id.desc()))
 
 
@@ -491,6 +561,14 @@ def prune_step(index: LibraryIndex, library_dir: Path, dry_run: bool, run_id: st
             logger.debug("would move: %s (kept %s)", dup.path, index.by_id[dup.video_id].path)
         for loser, winner in moves:
             logger.debug("would move (same track): %s (kept %s)", loser.path, winner.path)
+        losers_of: dict[Path, list[AudioFile]] = {}
+        for loser, winner in moves:
+            if not index.is_pinned(loser.path):
+                losers_of.setdefault(winner.path, []).append(loser)
+        for kept, losers in losers_of.items():
+            new_name = better_name(kept, losers, index)
+            if new_name:
+                logger.info("would rename: %s -> %s", kept.name, new_name)
         for dup in index.duplicates:
             if index.is_pinned(dup.path):
                 logger.warning("Would keep (referenced in Rekordbox): %s", dup.path)

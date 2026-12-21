@@ -56,6 +56,13 @@ def test_strip_featuring():
     assert strip_featuring("Defeat Me") == "Defeat Me"
 
 
+def test_clean_stem():
+    from music_daemon.utils.tags import clean_stem
+    assert clean_stem("000008A9_14 - DKVPZ (LIVE)") == "14 - DKVPZ (LIVE)"
+    assert clean_stem("Crooklyn Dodgers - Crooklyn my-free-mp3s.com (1)") == "Crooklyn Dodgers - Crooklyn"
+    assert clean_stem("Track (1999 Mix)") == "Track (1999 Mix)"
+
+
 def test_non_latin_titles_keep_a_key():
     assert song_key("Кино", "Причины") == ("кино", "причины")
     assert song_key("x", "???")[1] == ""

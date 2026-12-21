@@ -49,7 +49,7 @@ def song_key(artist: str, title: str) -> tuple[str, str]:
 ID_IN_NAME = re.compile(r"\[([\w-]{11})\]$")
 ID_IN_TEXT = re.compile(r"(?:v=|youtu\.be/|/vi/)([\w-]{11})")
 EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF⌀-⏿☀-➿⬀-⯿️‍⃣]")
-# copies found by fingerprint are moved only when their names carry the same ones
+# shown in review when a suggested file is another variant than the wanted title
 VARIANT_WORDS = (
     "remix", "edit", "mix", "dub", "vip", "version", "live", "instrumental", "acapella", "radio",
     "extended", "remaster", "bootleg", "rework", "demo", "cover", "flip", "reprise", "club",
@@ -69,9 +69,24 @@ def safe_name(name: str, strip_emoji: bool = False) -> str:
     return name or "untitled"
 
 
-def variant_signature(key: str) -> frozenset[str]:
-    """Which variant words (remix, edit, vip...) a normalized title contains."""
-    return frozenset(w for w in VARIANT_WORDS if w in key)
+HEX_DUMP_RE = re.compile(r"^[0-9A-Fa-f]{8}_")  # names from an old USB key dump
+NAME_JUNK_RE = re.compile(r"\s*(?:my-free-mp3s\.com|4clubbers\.pl)\s*|\s*\(\d\)$", re.IGNORECASE)
+
+
+def clean_stem(stem: str) -> str:
+    """File name without the dump prefix, download site tags and ' (1)' copies."""
+    return re.sub(r"\s+", " ", NAME_JUNK_RE.sub(" ", HEX_DUMP_RE.sub("", stem))).strip()
+
+
+def words(text: str) -> set[str]:
+    """Lowercase words of a raw name ('Vladimir Dubyshkin' has no 'dub' in it)."""
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def variant_words(text: str) -> frozenset[str]:
+    """Which variant words (remix, edit, vip...) a raw title carries, as whole words."""
+    found = words(text)
+    return frozenset(w for w in VARIANT_WORDS if found & {w, w + "s", w + "ed"})
 
 
 def first_line(text: str, limit: int = 200) -> str:

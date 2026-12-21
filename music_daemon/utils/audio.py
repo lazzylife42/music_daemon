@@ -16,8 +16,8 @@ logger = logging.getLogger(__name__)
 AUDIO_EXTS = {".mp3", ".m4a", ".flac", ".wav", ".aiff", ".aif", ".ogg", ".opus"}
 
 FP_BITS = 32
-FP_MIN_SIMILARITY = 0.85  # bit agreement at the best offset; other songs sit around 0.5
-FP_MIN_SHARED = 20  # identical 32 bit items needed before two prints are compared at all
+FP_MIN_SIMILARITY = 0.83  # bit agreement at the best offset; other mixes of a song stay under 0.82
+FP_MIN_SHARED = 10  # identical 32 bit items needed before two prints are compared at all
 FP_MAX_ITEM_FILES = 30  # items found in more files than this (silence...) carry no signal
 
 

@@ -143,13 +143,91 @@ def test_fingerprint_splits_same_tags_other_audio():
     assert len(idx.title_duplicates) == 1 and not idx.audio_duplicates  # found once, by title
 
 
-def test_fingerprint_needs_same_variant_words_to_move():
+def test_master_beats_its_mix_even_at_lower_bitrate():
     song, encode, _ = _prints()
     idx = sc.LibraryIndex([
-        tagged("/a/a.wav", artist="", title=normalize("Ease Back Boi [Precise Master]"), days=100, fp=song),
-        tagged("/b/b.wav", artist="", title=normalize("Ease Back Boi _MIX_"), days=900, fp=encode),
+        tagged("/a/EASE BACK BOI [PRECISE MASTER].wav", artist="", title="a", bitrate=1411000, fp=song),
+        tagged("/b/EASE BACK BOI_MIX_.wav", artist="", title="b", bitrate=2116000, fp=encode),
     ])
-    assert len(idx.audio_duplicates) == 1 and not idx.movable_audio_duplicates()  # reported, not moved
+    assert [(lo.path.name, w.path.name) for lo, w in idx.movable_audio_duplicates()] == [
+        ("EASE BACK BOI_MIX_.wav", "EASE BACK BOI [PRECISE MASTER].wav")]
+
+
+def test_master_beats_premaster_hex_name_loses_ties():
+    song, encode, _ = _prints()
+    idx = sc.LibraryIndex([
+        tagged("/a/00000881_Such A Prety Girl - Neya (Master).wav", artist="", title="a", days=100, fp=song),
+        tagged("/b/SUCH A PRETTY GIRL -6db.wav", artist="", title="b", days=50, fp=encode),
+    ])
+    assert [lo.path.name for lo, _ in idx.movable_audio_duplicates()] == ["SUCH A PRETTY GIRL -6db.wav"]
+    idx = sc.LibraryIndex([  # no master/premaster words: the dump name loses at equal quality
+        tagged("/a/00000016_Wilson - Oz2.wav", artist="", title="a", days=50, fp=song),
+        tagged("/b/Wilson - Oz2.wav", artist="", title="b", days=900, fp=encode),
+    ])
+    assert [lo.path.name for lo, _ in idx.movable_audio_duplicates()] == ["00000016_Wilson - Oz2.wav"]
+    idx = sc.LibraryIndex([  # but quality comes first
+        tagged("/a/0000085A_DJ Deeon - Shake.mp3", artist="", title="a", bitrate=320000, fp=song),
+        tagged("/b/Shake What Your Momma Gave Ya.mp3", artist="", title="b", bitrate=235000, fp=encode),
+    ])
+    assert [w.path.name for _, w in idx.movable_audio_duplicates()] == ["0000085A_DJ Deeon - Shake.mp3"]
+
+
+def test_kept_dump_name_takes_the_clean_name_and_undo_restores(lib):
+    song, encode, _ = _prints()
+    kept = lib / "dump" / "000008A9_14 - DKVPZ (LIVE).wav"
+    lose = lib / "old" / "DKVPZ feat. Voodoo, Ozadya - FINESSE my-free-mp3s.com .mp3"
+    for f in (kept, lose):
+        make_wav(f, 8000)
+    idx = sc.LibraryIndex([tagged(kept, artist="", title="a", bitrate=1411000, fp=song),
+                           tagged(lose, artist="", title="b", bitrate=320000, fp=encode)])
+    assert sc.prune_duplicates(idx, lib, "run1") == 1
+    renamed = lib / "dump" / "14 - DKVPZ (LIVE).wav"  # FINESSE lacks "live": prefix only
+    assert renamed.exists() and not kept.exists() and not lose.exists()
+    assert sc.undo_last_prune(False) == 2
+    assert kept.exists() and lose.exists() and not renamed.exists()
+
+
+def test_better_name_completes_cut_names_only():
+    idx = sc.LibraryIndex([])
+    lo = lambda name: tagged(f"/x/{name}")  # noqa: E731
+    assert sc.better_name(Path("/a/0000090C_09 Comin Back (feat. Pyramid Quince.m4a"),
+                          [lo("Father - Comin Back (feat. Pyramid Quince, Archibald Slim & GAHM).m4a")],
+                          idx) == "Father - Comin Back (feat. Pyramid Quince, Archibald Slim & GAHM).m4a"
+    assert sc.better_name(Path("/a/00000882_Vapin - Peko (Master).wav"), [lo("vapin-mix.wav")],
+                          idx) == "Vapin - Peko (Master).wav"  # never named after its mix
+    assert sc.better_name(Path("/a/Clean.wav"), [lo("Clean (long).wav")], idx) is None
+
+
+def test_pinned_dump_name_is_never_renamed(lib):
+    song, encode, _ = _prints()
+    kept, lose = lib / "000008A9_Track.wav", lib / "Track.mp3"
+    for f in (kept, lose):
+        make_wav(f, 8000)
+    idx = sc.LibraryIndex([tagged(kept, artist="", title="a", bitrate=1411000, fp=song),
+                           tagged(lose, artist="", title="b", bitrate=320000, fp=encode)],
+                          None, frozenset({str(kept)}))
+    assert sc.prune_duplicates(idx, lib, "run1") == 1 and kept.exists()
+
+
+def test_instrumental_and_vocal_are_other_versions():
+    song, encode, _ = _prints()
+    idx = sc.LibraryIndex([
+        tagged("/a/Feelin Real Good (Vocal).mp3", artist="", title="a", fp=song),
+        tagged("/b/08 - Feelin Real Good (Instrumental).mp3", artist="", title="b", fp=encode),
+    ])
+    assert not idx.audio_duplicates
+    idx = sc.LibraryIndex([  # same tags: found by title, split as other versions
+        tagged("/a/Crooklyn.mp3", title="crooklyn", days=100, fp=song),
+        tagged("/b/00000A60_Crooklyn__Instrumental.mp3", title="crooklyn", days=900, fp=encode),
+    ])
+    assert not idx.title_duplicates and len(idx.other_versions) == 1
+
+
+def test_variant_words_are_whole_words():
+    from music_daemon.utils.tags import variant_words
+    assert variant_words("Vladimir Dubyshkin - lady of the night") == frozenset()
+    assert variant_words("Can You Feel It (MK New York Dub Extended)") == {"dub", "extended"}
+    assert variant_words("Chord Memory Remastered") == {"remaster"}
 
 
 def test_fingerprint_duplicates_are_pruned_and_undone(lib, make_config):
