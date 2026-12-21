@@ -126,7 +126,7 @@ class Song(BaseModel):
 
     artist = TextField()
     title = TextField()
-    artist_key = CharField()  # normalized, see scanner.normalize
+    artist_key = CharField()  # normalized, see utils.tags.song_key
     title_key = CharField()
     rb_track_id = CharField(null=True)
     play_count = IntegerField(default=0)
