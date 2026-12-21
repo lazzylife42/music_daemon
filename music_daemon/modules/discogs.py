@@ -355,7 +355,8 @@ def redo_without_hits() -> None:
     with_hits = db.DiscogsHit.select(db.DiscogsHit.match)
     old = (db.DiscogsMatch.delete()
            .where(db.DiscogsMatch.id.in_(_untouched().where(
-               (db.DiscogsMatch.status != "none") & db.DiscogsMatch.id.not_in(with_hits))))
+               (db.DiscogsMatch.status != "none") & db.DiscogsMatch.reviewed_at.is_null()
+               & db.DiscogsMatch.id.not_in(with_hits))))
            .execute())
     if old:
         logger.info("%d song(s) matched by an older version: searched again", old)
@@ -364,7 +365,8 @@ def redo_without_hits() -> None:
 def bundle_songs() -> None:
     """Point songs not priced yet at an album found for 2 of them or more."""
     open_matches = {m.id: m for m in db.DiscogsMatch.select().where(
-        db.DiscogsMatch.status.in_(("matched", "ambiguous")) & db.DiscogsMatch.checked_at.is_null())}
+        db.DiscogsMatch.status.in_(("matched", "ambiguous")) & db.DiscogsMatch.checked_at.is_null()
+        & db.DiscogsMatch.reviewed_at.is_null())}
     hits: dict[int, set[tuple[str, int]]] = {}
     titles: dict[tuple[str, int], str] = {}
     for h in db.DiscogsHit.select().where(db.DiscogsHit.match.in_(list(open_matches))):
@@ -387,18 +389,20 @@ def _group_ids(group: dict | None) -> dict:
 
 
 def choose_group(client: DiscogsClient, m: db.DiscogsMatch, group: dict | None,
-                 max_candidates: int) -> list[Price]:
-    """Review answer: a group (priced now), or None for no vinyl wanted (skipped)."""
+                 max_candidates: int, price: bool = True) -> list[Price]:
+    """Review answer: a group, or None for no vinyl wanted (skipped). Without price, the
+    next match run fetches the prices (one request per pressing: slow for big masters)."""
     ids = _group_ids(group)
     m.master_id, m.release_id = ids["master_id"], ids["release_id"]
     m.status = "matched" if group else "skipped"
+    m.reviewed_at, m.checked_at = now_iso(), None
     with db.database.atomic():
         m.save()
         if group:  # a chosen record counts as found: never searched again
             (db.DiscogsHit.insert(match=m, kind=group["kind"], group_id=group["id"],
                                   title=group.get("title", ""))
              .on_conflict_ignore().execute())
-    if group is None:
+    if group is None or not price:
         return []
     best = cheapest(group_prices(client, m) or [], max_candidates)
     store_candidates(m, best)

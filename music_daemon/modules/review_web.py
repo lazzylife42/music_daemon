@@ -61,9 +61,9 @@ class Review:
             group = opts[body["pick"]]
         else:
             raise ValueError("expected pick, link or none")
-        best = discogs.choose_group(self.client, m, group, self.max_candidates)
+        discogs.choose_group(self.client, m, group, self.max_candidates, price=False)
         self._options.pop(match_id, None)
-        return {"status": m.status, "prices": [p.lowest_price for p in best]}
+        return {"status": m.status}
 
     def handle(self, method: str, path: str, body: bytes = b"") -> tuple[int, dict | list]:
         """(HTTP status, JSON payload) for an API call."""
@@ -235,10 +235,12 @@ async function show() {
     el("p", {className: "empty"}, item.status === "ambiguous" ? "Recherche des disques…" : ""));
   options = [];
   if (item.status === "ambiguous") {
-    try { options = await api(`/api/options/${item.id}`); }
+    try { options = await loadOptions(item); }
     catch (e) { say(e.message, "err"); }
     if (queue[pos] !== item) return;  // moved on meanwhile
   }
+  const next = queue[pos + 1];
+  if (next && next.status === "ambiguous") loadOptions(next).catch(() => {});  // ready when needed
   const grid = el("div", {className: "grid"}, ...options.map((o, i) => el("div",
     {className: "opt" + (/vinyl/i.test(o.format) ? " vinyl" : "")},
     el("button", {type: "button", onclick: () => choose({pick: i})},
@@ -270,12 +272,19 @@ async function choose(body) {
   try {
     const r = await api(`/api/choose/${item.id}`, body);
     say(r.status === "skipped" ? `${item.title} : pas en vinyle, retiré.`
-      : `${item.title} : ` + (r.prices.length ? r.prices.map(p => p.toFixed(2) + " €").join(", ")
-                                              : "aucun vinyle en vente pour l'instant"), "ok");
+      : `${item.title} : enregistré (prix au prochain discogs match).`, "ok");
     queue.splice(pos, 1);
     show();
   } catch (e) { say(e.message, "err"); }
   finally { busy = false; }
+}
+
+const pending = new Map();  // song id -> options promise: searched once, prefetched
+function loadOptions(item) {
+  if (!pending.has(item.id)) {
+    pending.set(item.id, api(`/api/options/${item.id}`).catch(e => { pending.delete(item.id); throw e; }));
+  }
+  return pending.get(item.id);
 }
 
 function skip() { pos += 1; say(""); show(); }

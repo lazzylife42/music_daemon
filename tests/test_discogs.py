@@ -295,10 +295,15 @@ def test_web_review_api(setup):
     assert review.handle("POST", f"/api/choose/{a.id}", b"[1]")[0] == 400
     assert review.handle("POST", f"/api/choose/{n.id}", b'{"link": "nope"}')[0] == 400
     assert review.handle("POST", "/api/choose/999", b'{"none": true}')[0] == 400
-    assert review.handle("POST", f"/api/choose/{a.id}", b'{"pick": 0}') == (200, {"status": "matched", "prices": [8.5, 12.0]})
+    assert review.handle("POST", f"/api/choose/{a.id}", b'{"pick": 0}') == (200, {"status": "matched"})
     status, body = review.handle("POST", f"/api/choose/{n.id}",
                                  json.dumps({"link": "https://www.discogs.com/fr/release/201-Poison"}).encode())
-    assert (status, body["prices"]) == (200, [4.0])
+    assert (status, body) == (200, {"status": "matched"})
+    assert not list(db.DiscogsCandidate.select())  # prices wait for the next match run
     assert review.handle("POST", f"/api/choose/{n.id}", b'{"none": true}')[0] == 400  # done already
     assert review.handle("GET", "/api/queue") == (200, [])
     assert review.handle("GET", "/nope")[0] == 404
+    dg.match(config)  # prices the choices, never regroups nor searches them again
+    priced = {m.song.title: sorted(c.release_id for c in m.candidates) for m in db.DiscogsMatch.select()}
+    assert priced == {"Chord Memory": [101, 103], "Bell Biv DeVoe - Poison": [201]}
+    assert db.DiscogsMatch.get_by_id(a.id).master_id == 10

@@ -147,7 +147,8 @@ class DiscogsMatch(BaseModel):
     master_id = IntegerField(null=True)
     release_id = IntegerField(null=True)  # a vinyl release with no master (many 12" singles)
     status = CharField(default="pending")  # see DISCOGS_STATUSES
-    checked_at = CharField(null=True)
+    checked_at = CharField(null=True)  # prices fetched
+    reviewed_at = CharField(null=True)  # chosen by hand: never regrouped nor searched again
 
     class Meta:
         table_name = "discogs_matches"
