@@ -11,7 +11,7 @@ import click
 
 from music_daemon import db
 from music_daemon.config import DEFAULT_CONFIG_PATH, load_config
-from music_daemon.modules import analyzer, discogs, downloader, rekordbox, scanner
+from music_daemon.modules import analyzer, discogs, downloader, rekordbox, scanner, stats
 
 logger = logging.getLogger("music_daemon")
 LOG_FORMAT = "%(asctime)s [%(threadName)s] %(levelname)s %(message)s"
@@ -138,9 +138,9 @@ def analyze(ctx: click.Context, dry_run: bool) -> None:
     ctx.exit(analyzer.analyze(ctx.obj["config"], dry_run))
 
 
-@main.command()
+@main.command("stats")
 @click.pass_context
-def stats(ctx: click.Context) -> None:
+def stats_command(ctx: click.Context) -> None:
     """Summary of what the database knows."""
     print_stats(Path(ctx.obj["config"]["library"]["path"]))
 
@@ -206,6 +206,16 @@ def discogs_match(ctx: click.Context, limit: int | None, retry_none: bool) -> No
     ctx.exit(discogs.match(ctx.obj["config"], limit, retry_none))
 
 
+@main.command("web")
+@click.option("--port", type=click.IntRange(1024, 65535), default=8765, show_default=True)
+@click.option("--no-browser", is_flag=True, help="Do not open the page.")
+@click.pass_context
+def web(ctx: click.Context, port: int, no_browser: bool) -> None:
+    """The local web page: collection, reviews, settings (127.0.0.1 only, Ctrl-C to stop)."""
+    from music_daemon.web import server
+    ctx.exit(server.serve(ctx.obj["config"], port, not no_browser))
+
+
 @discogs_group.command("web")
 @click.option("--port", type=click.IntRange(1024, 65535), default=8765, show_default=True)
 @click.option("--no-browser", is_flag=True, help="Do not open the page.")
@@ -235,77 +245,43 @@ def discogs_owned(ctx: click.Context, dry_run: bool) -> None:
 # --------------------------------------------------------------------------- #
 # Reports (read only)
 # --------------------------------------------------------------------------- #
-def _rows(sql: str, *params) -> list[dict]:
-    cursor = db.database.execute_sql(sql, params)
-    names = [c[0] for c in cursor.description]
-    return [dict(zip(names, r)) for r in cursor.fetchall()]
-
-
 def print_stats(library: Path) -> None:
-    by_status = {r["status"]: r["n"] for r in _rows("SELECT status, COUNT(*) AS n FROM tracks GROUP BY status")}
-    by_origin = {r["o"]: r["n"] for r in _rows(
-        "SELECT COALESCE(origin, '?') AS o, COUNT(*) AS n FROM tracks WHERE status = 'ok' GROUP BY origin")}
-    click.echo(f"Library : {library}")
-    click.echo(f"Log     : {library / scanner.LOGS_DIR / 'music_daemon.log'}")
-    click.echo(f"Tracks  : {sum(by_status.values())} in DB")
-    for status in ("ok", "pending", "failed", "unavailable", "missing"):
-        if by_status.get(status):
+    s = stats.collection_stats(library)
+    click.echo(f"Library : {s['library']}")
+    click.echo(f"Log     : {s['log']}")
+    click.echo(f"Tracks  : {sum(s['tracks'].values())} in DB")
+    for status, n in s["tracks"].items():
+        if n:
             extra = ""
             if status == "ok":
-                extra = "  (" + ", ".join(f"{n} {o}" for o, n in sorted(by_origin.items())) + ")"
-            click.echo(f"  {status:<12}{by_status[status]:>5}{extra}")
-
-    streams = _rows(
-        "SELECT source_format, source_codec, ROUND(source_abr) AS abr, COUNT(*) AS n FROM tracks "
-        "WHERE origin = 'download' AND source_abr IS NOT NULL "
-        "GROUP BY source_format, source_codec, ROUND(source_abr) ORDER BY n DESC")
-    if streams:
+                extra = "  (" + ", ".join(f"{k} {o}" for o, k in s["origins"].items()) + ")"
+            click.echo(f"  {status:<12}{n:>5}{extra}")
+    if s["streams"]:
         click.echo("Downloaded streams (real source quality):")
-        for r in streams:
-            click.echo(f"  format {r['source_format'] or '?':<6}{r['source_codec'] or '?':<14}"
+        for r in s["streams"]:
+            click.echo(f"  format {r['format'] or '?':<6}{r['codec'] or '?':<14}"
                        f"{int(r['abr'] or 0):>4} kb/s  x{r['n']}")
-    total_files = db.File.select().count()
-    analyzed = db.File.select().where(db.File.cutoff_hz > 0).count()
-    printed = db.File.select().where(db.File.fingerprint.is_null(False) & (db.File.fingerprint != "")).count()
-    click.echo(f"Spectral analysis: {analyzed}/{total_files} file(s) analyzed (analyze)")
-    click.echo(f"Fingerprints     : {printed}/{total_files} file(s)")
-    songs = db.Song.select().count()
-    if songs:
-        click.echo(f"Songs (Rekordbox): {songs}, {db.Song.select().where(db.Song.play_count > 0).count()} played")
-    matches = {r["status"]: r["n"] for r in _rows(
-        "SELECT status, COUNT(*) AS n FROM discogs_matches GROUP BY status")}
-    if matches:
-        wanted = db.DiscogsCandidate.select().where(db.DiscogsCandidate.wantlist_added_at.is_null(False)).count()
-        owned = db.DiscogsCandidate.select().where(db.DiscogsCandidate.owned_at.is_null(False)).count()
-        click.echo("Discogs: " + ", ".join(f"{n} {s}" for s, n in sorted(matches.items()))
-                   + f"; {wanted} in wantlist, {owned} owned")
-
-    playlists = _rows(
-        "SELECT p.name, p.last_synced, "
-        "COALESCE(SUM(pt.removed_at IS NULL), 0) AS active, "
-        "COALESCE(SUM(pt.removed_at IS NOT NULL), 0) AS removed "
-        "FROM playlists p LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.playlist_id "
-        "GROUP BY p.playlist_id ORDER BY p.name")
-    click.echo(f"Playlists: {len(playlists)}")
-    for p in playlists:
+    files = s["files"]
+    click.echo(f"Spectral analysis: {files['analyzed']}/{files['total']} file(s) analyzed (analyze)")
+    click.echo(f"Fingerprints     : {files['fingerprinted']}/{files['total']} file(s)")
+    if s["songs"]["total"]:
+        click.echo(f"Songs (Rekordbox): {s['songs']['total']}, {s['songs']['played']} played")
+    dg = s["discogs"]
+    if dg["statuses"]:
+        click.echo("Discogs: " + ", ".join(f"{n} {st}" for st, n in sorted(dg["statuses"].items()))
+                   + f"; {dg['wanted']} in wantlist, {dg['owned']} owned")
+    click.echo(f"Playlists: {len(s['playlists'])}")
+    for p in s["playlists"]:
         removed = f", {p['removed']} removed upstream" if p["removed"] else ""
         synced = (p["last_synced"] or "never")[:10]
         click.echo(f"  {p['name']:<32}{p['active']:>5} tracks{removed}  (synced {synced})")
-
-    prunes = _rows(
-        "SELECT run_id, COUNT(*) AS n, COALESCE(SUM(undone_at IS NOT NULL), 0) AS undone "
-        "FROM moves WHERE reason = 'duplicate' GROUP BY run_id ORDER BY MAX(id) DESC LIMIT 3")
-    if prunes:
+    if s["prunes"]:
         click.echo("Last prunes:")
-        for r in prunes:
+        for r in s["prunes"]:
             click.echo(f"  {r['run_id']}  {r['n']} moved, {r['undone']} restored")
-
-    problems = _rows(
-        "SELECT video_id, title, status, attempts, last_error FROM tracks "
-        "WHERE status IN ('failed', 'unavailable') ORDER BY status, title LIMIT 20")
-    if problems:
+    if s["problems"]:
         click.echo("Problem tracks (first 20, sync yt --retry-failed to retry):")
-        for r in problems:
+        for r in s["problems"]:
             reason = (r["last_error"] or "").splitlines()[0][:80] if r["last_error"] else ""
             click.echo(f"  {r['status']:<12}{r['video_id']}  {r['title'] or '?'}  "
                        f"[{r['attempts']}x] {reason}")
@@ -313,7 +289,7 @@ def print_stats(library: Path) -> None:
 
 def print_todo() -> None:
     """What is left to do by hand, with ready made search links."""
-    rows = _rows(
+    rows = stats.rows(
         "SELECT t.video_id, t.title, t.uploader, t.status, t.attempts, t.last_error, "
         "(SELECT GROUP_CONCAT(p.name, ', ') FROM playlist_tracks pt "
         " JOIN playlists p ON p.playlist_id = pt.playlist_id "

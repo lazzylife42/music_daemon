@@ -1,0 +1,292 @@
+/* Black ink on grid paper (white on black in dark mode). One typeface: the system mono. */
+:root {
+  color-scheme: light dark;
+  --paper-light: #f1f0ec;
+  --paper-dark: #0c0c0c;
+  --ink-light: #111111;
+  --ink-dark: #ecebe7;
+  --dim-light: #5f5f5c;  /* 5.6:1 on the paper */
+  --dim-dark: #94938f;   /* 6.4:1 on the paper */
+  --paper: var(--paper-light);
+  --ink: var(--ink-light);
+  --dim: var(--dim-light);
+
+  @media (prefers-color-scheme: dark) {
+    --paper: var(--paper-dark);
+    --ink: var(--ink-dark);
+    --dim: var(--dim-dark);
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --paper: light-dark(var(--paper-light), var(--paper-dark));
+    --ink: light-dark(var(--ink-light), var(--ink-dark));
+    --dim: light-dark(var(--dim-light), var(--dim-dark));
+  }
+
+  --grid: color-mix(in srgb, var(--ink) 7%, transparent);
+  --rule: color-mix(in srgb, var(--ink) 35%, transparent);
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  scrollbar-color: var(--dim) var(--paper);
+  accent-color: var(--ink);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0 auto;
+  max-inline-size: 72rem;
+  padding: 2rem clamp(1rem, 4vw, 3rem) 3rem;
+  font: 0.875rem/1.5 var(--mono);
+  color: var(--ink);
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 1.5rem 1.5rem;
+  background-attachment: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+a { color: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+code {
+  font-family: inherit;
+  border-block-end: 1px dotted var(--ink);
+}
+
+/* ------------------------------------------------------------------ header */
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 2rem;
+}
+
+.kicker, .meta, .mark {
+  margin: 0;
+  color: var(--dim);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+}
+
+h1 {
+  margin: 0.25rem 0;
+  font-size: clamp(2.25rem, 7vw, 4.5rem);
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.mark {
+  font-size: 1.25rem;
+  line-height: 1.6;
+  letter-spacing: 0.5em;
+  text-align: end;
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ tabs */
+.tabs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 2rem 0 0;
+  padding: 0.75rem 0;
+  list-style: none;
+  border-block: 1px solid var(--ink);
+}
+
+.tabs a {
+  display: inline-block;
+  padding: 0.25rem 0.5rem;
+  text-decoration: none;
+  letter-spacing: 0.08em;
+  border: 1px solid transparent;
+}
+
+.tabs a span { color: var(--dim); }
+.tabs a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+.tabs a[aria-current="page"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.tabs a[aria-current="page"] span { color: inherit; }
+
+#status {
+  min-block-size: 1.5em;
+  margin: 0.5rem 0 0;
+  color: var(--dim);
+}
+
+#status.error { color: var(--ink); font-weight: 700; }
+
+/* ------------------------------------------------------------------ sections */
+h2 {
+  margin: 1.5rem 0 1rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+}
+
+h2 span, h3 span {
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+
+h2:focus { outline: none; }
+
+.todo { color: var(--dim); }
+
+.panel {
+  position: relative;
+  margin-block-start: 2.5rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--ink);
+}
+
+/* crosshairs on the two top corners */
+.panel::before, .panel::after {
+  content: "+";
+  position: absolute;
+  inset-block-start: -0.8em;
+  padding-inline: 0.25rem;
+  background: var(--paper);
+  line-height: 1.5;
+}
+
+.panel::before { inset-inline-start: -0.5rem; }
+.panel::after { inset-inline-end: -0.5rem; }
+
+h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 1rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+}
+
+/* ------------------------------------------------------------------ figures */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 1.5rem 2rem;
+  margin: 0;
+}
+
+.figures div { border-inline-start: 1px solid var(--rule); padding-inline-start: 0.75rem; }
+
+.figures dt {
+  color: var(--dim);
+  font-size: 0.75rem;
+  letter-spacing: 0.15em;
+}
+
+.figures dd {
+  margin: 0;
+  font-size: clamp(2rem, 5vw, 3.25rem);
+  font-weight: 200;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+
+.figures dd small {
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+}
+
+/* ------------------------------------------------------------------ bars */
+.bars {
+  display: grid;
+  grid-template-columns: minmax(8rem, 16rem) 1fr auto;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  margin: 0;
+}
+
+.bars dt { letter-spacing: 0.06em; }
+.bars dd { margin: 0; }
+.bars .value { text-align: end; min-inline-size: 4ch; }
+
+.bar {
+  block-size: 0.875rem;
+  border-block-end: 1px dashed var(--rule);
+}
+
+/* hatched fill, like engraved lines */
+.bar i {
+  display: block;
+  block-size: 100%;
+  inline-size: var(--pct);
+  min-inline-size: 1px;
+  background: repeating-linear-gradient(90deg, var(--ink) 0 1px, transparent 1px 3px);
+}
+
+/* ------------------------------------------------------------------ tables */
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 0 3rem;
+}
+
+table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+
+th {
+  text-align: start;
+  font-weight: 400;
+  color: var(--dim);
+  font-size: 0.75rem;
+  letter-spacing: 0.15em;
+  border-block-end: 1px solid var(--ink);
+  padding: 0.25rem 0.5rem 0.25rem 0;
+}
+
+th + th, td + td { padding-inline-start: 1.5rem; }
+
+/* emojis of playlist names stay black and white */
+td { filter: grayscale(1); }
+
+td {
+  padding: 0.35rem 0.5rem 0.35rem 0;
+  border-block-end: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+td.num, th.num { text-align: end; }
+
+.empty { color: var(--dim); }
+
+/* ------------------------------------------------------------------ footer */
+footer {
+  margin-block-start: 4rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--ink);
+  color: var(--dim);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+}
+
+@media (forced-colors: active) {
+  .bar i { background: CanvasText; }
+  .tabs a[aria-current="page"] { border-color: Highlight; }
+}
+
+@media (max-width: 40rem) {
+  .mark { display: none; }
+  .bars { grid-template-columns: minmax(6rem, 10rem) 1fr auto; }
+}

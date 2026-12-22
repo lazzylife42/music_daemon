@@ -9,17 +9,9 @@ from urllib.parse import quote_plus
 
 from music_daemon import db
 from music_daemon.modules import discogs
+from music_daemon.web.server import HOST, allowed
 
 logger = logging.getLogger(__name__)
-
-HOST = "127.0.0.1"  # never reachable from the network: the page writes to the database
-
-
-def allowed(method: str, host: str | None, content_type: str, port: int) -> bool:
-    """Requests from another site open in the browser are refused: they name another host
-    (DNS rebinding), or post a form or plain text (no CORS preflight)."""
-    return host == f"{HOST}:{port}" and (method == "GET" or content_type == "application/json")
-
 
 class Review:
     """State of one review session: the Discogs client and the options already fetched."""

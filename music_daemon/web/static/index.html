@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>music_daemon</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <p class="kicker">[LOCAL.ONLY] /* 127.0.0.1 */</p>
+    <h1>MUSIC_DAEMON</h1>
+    <p class="meta" id="meta">STATE: LOADING</p>
+  </div>
+  <p class="mark" aria-hidden="true">+ + + +<br>+ + &times; +<br>+ + + +</p>
+</header>
+
+<nav class="tabs" aria-label="Sections">
+  <ol>
+    <li><a href="#collection"><span>01</span> COLLECTION</a></li>
+    <li><a href="#yt"><span>02</span> REVIEW/YT</a></li>
+    <li><a href="#discogs"><span>03</span> REVIEW/DISCOGS</a></li>
+    <li><a href="#settings"><span>04</span> SETTINGS</a></li>
+  </ol>
+</nav>
+
+<p id="status" role="status" aria-live="polite"></p>
+
+<main>
+  <section id="collection" aria-labelledby="h-collection">
+    <h2 id="h-collection" tabindex="-1">COLLECTION <span>// ce que la base sait</span></h2>
+    <div id="collection-body"></div>
+  </section>
+
+  <section id="yt" aria-labelledby="h-yt" hidden>
+    <h2 id="h-yt" tabindex="-1">REVIEW/YT <span>// morceaux que YouTube ne donne pas</span></h2>
+    <p class="todo">[ ÉTAPE 4 ] Pas encore là : en attendant, <code>mdm review</code> dans le terminal.</p>
+  </section>
+
+  <section id="discogs" aria-labelledby="h-discogs" hidden>
+    <h2 id="h-discogs" tabindex="-1">REVIEW/DISCOGS <span>// choisir le bon disque</span></h2>
+    <p class="todo">[ ÉTAPE 2 ] Pas encore là : en attendant, <code>dg web</code>.</p>
+  </section>
+
+  <section id="settings" aria-labelledby="h-settings" hidden>
+    <h2 id="h-settings" tabindex="-1">SETTINGS <span>// dossiers, playlists, token</span></h2>
+    <p class="todo">[ ÉTAPE 3 ] Pas encore là : en attendant, <code>~/.config/music_daemon/config.yaml</code>.</p>
+  </section>
+</main>
+
+<footer>
+  <span aria-hidden="true">&#10035;</span> MUSIC_DAEMON // NOTHING LEAVES THIS MAC BUT THE DISCOGS API CALLS
+</footer>
+</body>
+</html>

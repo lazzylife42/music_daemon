@@ -28,3 +28,6 @@ music_daemon = "music_daemon.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
+
+[tool.setuptools.package-data]
+"music_daemon.web" = ["static/*"]

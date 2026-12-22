@@ -311,7 +311,7 @@ def test_web_review_api(setup):
 
 
 def test_web_api_refuses_other_sites():
-    from music_daemon.modules.review_web import allowed
+    from music_daemon.web.server import allowed
     assert allowed("POST", "127.0.0.1:8765", "application/json", 8765)
     assert allowed("GET", "127.0.0.1:8765", "text/plain", 8765)
     assert not allowed("POST", "127.0.0.1:8765", "text/plain", 8765)  # form from another site
