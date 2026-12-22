@@ -76,7 +76,7 @@ YouTube is always called as a guest: no account, no cookies (the config refuses 
 | `mdm undo-prune` | Put the files of the last prune back |
 | `mdm analyze` | Spectral cutoff (real quality) and audio fingerprint of every file |
 | `mdm sync yt [URL...]` | Download what the YouTube playlists miss, write one m3u8 each |
-| `mdm sync rekordbox` | Write `_playlists/rekordbox_yt.xml` for a Rekordbox import |
+| `mdm sync rekordbox` | Write `_playlists/rekordbox_yt.xml` for a Rekordbox import, see below |
 | `mdm import-rekordbox` | Fill the songs table (play counts, ratings) from the Rekordbox XML |
 | `mdm stats` / `mdm todo` | What the database knows / what is left to do by hand |
 | `mdm daemon install [--hour H]` / `uninstall` | Run `sync yt` then `sync rekordbox` every day (macOS LaunchAgent), see below |
@@ -85,6 +85,19 @@ YouTube is always called as a guest: no account, no cookies (the config refuses 
 
 Every command that moves or writes has `--dry-run`. Moves are journaled; a file Rekordbox
 references is never moved or renamed.
+
+## Rekordbox import
+
+`rekordbox_yt.xml` is never imported by itself, and it is **not** File > Library > Import
+Library (that replaces the whole collection and asks to restart in a loop). Once:
+
+1. Preferences > Advanced > Database > rekordbox xml > Imported Library: Browse to
+   `_playlists/rekordbox_yt.xml`.
+2. Preferences > View > Layout: tick rekordbox xml in the tree view.
+
+Then, each time: in the left column, reload rekordbox xml, open Playlists > music_daemon,
+right-click a playlist > Import Playlist (or drag the new tracks into your own playlist). Tracks
+already in the collection keep their cues, grids and play counts: the XML carries none.
 
 ## Daily run
 
