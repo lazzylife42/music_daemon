@@ -80,7 +80,7 @@ YouTube is always called as a guest: no account, no cookies (the config refuses 
 | `mdm import-rekordbox` | Fill the songs table (play counts, ratings) from the Rekordbox XML |
 | `mdm stats` / `mdm todo` | What the database knows / what is left to do by hand |
 | `mdm web` | Local page (127.0.0.1): collection stats, YouTube and Discogs reviews, settings |
-| `mdm discogs match\|web\|want\|owned` | Vinyl pressings of your songs, see the Discogs flow below |
+| `mdm discogs match\|web\|want\|owned\|info` | Vinyl pressings of your songs, see the Discogs flow below |
 
 Every command that moves or writes has `--dry-run`. Moves are journaled; a file Rekordbox
 references is never moved or renamed.
@@ -104,7 +104,22 @@ import-rekordbox -> match -> web -> match -> want -> (buy on Discogs) -> owned
 7. After buying, add the records to your Discogs collection, then `mdm discogs owned --dry-run`
    and `mdm discogs owned`: songs become owned, their other pressings leave the wantlist.
 
+`mdm discogs info` stores, for each matched record, its label, year, country, styles, genres and
+Discogs have/want (of the master's main release), in the `discogs_records` table: what the dataviz
+notebook reads. Resumable, a record is fetched once.
+
 Prices are the lowest listing of any condition, shipping excluded (the API gives no more).
+
+## Dataviz
+
+Exercises (no solutions) on the database, opened read-only: entropy of styles and labels, play
+concentration, digger score, year x style heatmap, rarity curve, label-artist graph.
+
+```sh
+.venv/bin/pip install -e '.[viz]'
+mdm discogs info
+.venv/bin/jupyter lab notebooks/dataviz.ipynb
+```
 
 ## Tests
 

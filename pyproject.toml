@@ -20,6 +20,12 @@ dependencies = [
 analyze = [
     "numpy>=1.26",  # spectral cutoff
 ]
+viz = [
+    "jupyterlab>=4.0",  # notebooks/dataviz.ipynb
+    "pandas>=2.0",
+    "matplotlib>=3.8",
+    "networkx>=3.2",
+]
 dev = [
     "pytest>=8.0",
     "pytest-cov",

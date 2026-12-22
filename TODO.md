@@ -7,8 +7,8 @@
 
 ## Side quests
 - [ ] Visualiser et mesurer ma discographie (je la code moi-même, ML + dataviz)
-  - Prérequis : `discogs match` lancé sur une bonne partie de la bibliothèque, et stocker
-    les métadonnées des releases (label, année, pays, styles, have/want) : pas encore en base.
+  - [x] Métadonnées des releases en base : `mdm discogs info` (table `discogs_records`)
+  - [ ] Exercices : `notebooks/dataviz.ipynb`
   - Vues :
     1. Graphe label ↔ artiste pondéré par mes play counts (networkx, puis Gephi ou d3/Cosmograph)
     2. Heatmap année de sortie × style

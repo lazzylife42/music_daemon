@@ -165,6 +165,14 @@ def discogs_match(ctx: click.Context, limit: int | None, retry_none: bool) -> No
     ctx.exit(discogs.match(ctx.obj["config"], limit, retry_none))
 
 
+@discogs_group.command("info")
+@click.option("--limit", type=click.IntRange(1), help="Describe at most this many records.")
+@click.pass_context
+def discogs_info(ctx: click.Context, limit: int | None) -> None:
+    """Store label, year, country, styles and have/want of the matched records (reads Discogs only)."""
+    ctx.exit(discogs.describe(ctx.obj["config"], limit))
+
+
 @main.command("web")
 @click.option("--port", type=click.IntRange(1024, 65535), default=8765, show_default=True)
 @click.option("--no-browser", is_flag=True, help="Do not open the page.")

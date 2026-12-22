@@ -421,6 +421,40 @@ def choose_group(client: DiscogsClient, m: db.DiscogsMatch, group: dict | None,
     return best
 
 
+def describe(config: dict, limit: int | None = None) -> int:
+    """Store the label, year, country, styles and have/want of every matched group not
+    described yet. Writes the local database only; resumable, one record at a time."""
+    client = client_from_config(config)
+    done = {(r.kind, r.group_id) for r in db.DiscogsRecord.select(db.DiscogsRecord.kind,
+                                                                  db.DiscogsRecord.group_id)}
+    found = {("master", m.master_id) if m.master_id else ("release", m.release_id)
+             for m in db.DiscogsMatch.select().where(
+                 db.DiscogsMatch.master_id.is_null(False) | db.DiscogsMatch.release_id.is_null(False))}
+    todo = sorted(found - done)[:limit]
+    logger.info("Discogs: %d record(s) to describe", len(todo))
+    # shortcut: fetched once, have/want never refreshed; add a --refresh if the counts go stale
+    for n, (kind, group_id) in enumerate(todo, start=1):
+        master = client.get(f"/masters/{group_id}") if kind == "master" else {}
+        release_id = master.get("main_release") if kind == "master" else group_id
+        release = client.get(f"/releases/{release_id}") if release_id else {}
+        if not release:
+            logger.warning("[%d/%d] %s %d: gone from Discogs, skipped", n, len(todo), kind, group_id)
+            continue
+        community = release.get("community") or {}
+        db.DiscogsRecord.replace(
+            kind=kind, group_id=group_id, release_id=release_id,
+            title=release.get("title", ""), year=release.get("year") or master.get("year") or None,
+            country=release.get("country") or None,
+            labels=json.dumps([{"name": lab.get("name"), "catno": lab.get("catno")}
+                               for lab in release.get("labels", [])]),
+            styles=json.dumps(release.get("styles") or master.get("styles") or []),
+            genres=json.dumps(release.get("genres") or master.get("genres") or []),
+            have=community.get("have"), want=community.get("want"), fetched_at=now_iso(),
+        ).execute()
+        logger.info("[%d/%d] %s (%s)", n, len(todo), release.get("title"), release.get("year"))
+    return 0
+
+
 def _want_note(cands: list[db.DiscogsCandidate]) -> str:
     return WANT_NOTE_PREFIX + ",".join(str(c.match.song_id) for c in cands)
 

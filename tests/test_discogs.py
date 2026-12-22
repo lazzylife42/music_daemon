@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from music_daemon import db
@@ -39,6 +41,14 @@ class FakeDiscogs:
             return {"results": []}
         if path == "/masters/10/versions":
             return {"versions": [{"id": 101}, {"id": 102}, {"id": 103}]}
+        if path == "/masters/10":
+            return {"main_release": 101, "year": 1995, "styles": ["Deep House"]}
+        if path == "/releases/101":
+            return {"title": "Chord Memory", "year": 0, "country": "Germany",
+                    "labels": [{"name": "Force Inc.", "catno": "FIM 1"}], "genres": ["Electronic"],
+                    "community": {"have": 1200, "want": 800}}
+        if path == "/releases/201":
+            return {}  # gone from Discogs
         if path.startswith("/marketplace/stats/"):
             rid = int(path.rsplit("/", 1)[1])
             return {101: {"num_for_sale": 3, "lowest_price": {"value": 12.0}},
@@ -175,6 +185,20 @@ def test_match_want_owned_cycle(setup):
     dg.want(config, dry_run=False)  # owned: never wanted again
     dg.owned(config, dry_run=False)
     assert fake.calls == []
+
+
+def test_describe_stores_record_metadata(setup):
+    config, fake = setup
+    dg.match(config)
+    dg.describe(config)
+    (r,) = db.DiscogsRecord.select()  # release 201 is gone: skipped, tried again next run
+    assert (r.kind, r.group_id, r.release_id, r.year, r.country, r.have, r.want) == \
+        ("master", 10, 101, 1995, "Germany", 1200, 800)  # year 0 on the release: the master's
+    assert json.loads(r.labels) == [{"name": "Force Inc.", "catno": "FIM 1"}]
+    assert (json.loads(r.styles), json.loads(r.genres)) == (["Deep House"], ["Electronic"])
+    fake.get = lambda path, **params: pytest.fail(f"described again: {path}") \
+        if path == "/masters/10" else FakeDiscogs.get(fake, path, **params)
+    dg.describe(config)  # resumes: master 10 is not fetched again
 
 
 def test_missing_token_is_an_error(lib, make_config, monkeypatch):

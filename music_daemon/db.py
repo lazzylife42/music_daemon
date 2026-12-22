@@ -182,8 +182,30 @@ class DiscogsHit(BaseModel):
         indexes = ((("match", "kind", "group_id"), True),)
 
 
+class DiscogsRecord(BaseModel):
+    """What Discogs says of a matched group (its main release for a master): for the dataviz.
+    labels, styles, genres: JSON lists (read with SQLite json_each)."""
+
+    kind = CharField()  # master | release
+    group_id = IntegerField()
+    release_id = IntegerField()  # the release described
+    title = TextField()
+    year = IntegerField(null=True)
+    country = CharField(null=True)
+    labels = TextField()  # [{"name": ..., "catno": ...}]
+    styles = TextField()
+    genres = TextField()
+    have = IntegerField(null=True)  # community counts of that one release
+    want = IntegerField(null=True)
+    fetched_at = CharField()
+
+    class Meta:
+        table_name = "discogs_records"
+        primary_key = CompositeKey("kind", "group_id")
+
+
 MODELS = [File, YtTrack, Playlist, PlaylistTrack, Move, Song, DiscogsMatch, DiscogsCandidate,
-          DiscogsHit]
+          DiscogsHit, DiscogsRecord]
 
 
 def _add_missing_columns() -> None:
