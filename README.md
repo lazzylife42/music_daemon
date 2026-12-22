@@ -6,6 +6,17 @@ import Rekordbox, and find the vinyl pressings of the songs you play on Discogs.
 Everything runs on the Mac. State lives in one SQLite file, `dj_sync.db`, at the root of the
 library (the same file the former `dj_sync.py` used, opened as is).
 
+```mermaid
+flowchart LR
+  YT[YouTube playlists] -- "sync yt" --> LIB[(Library folder)]
+  LIB -- "scan / analyze" --> DB[(dj_sync.db)]
+  RB[Rekordbox XML] -- import-rekordbox --> DB
+  DB -- "sync rekordbox" --> RBX[rekordbox_yt.xml]
+  DB <-- "discogs match" --> DG[Discogs API]
+  DB -- "discogs want / owned" --> DG
+  DB --> WEB["mdm web (127.0.0.1)"]
+```
+
 ## Install
 
 ```sh
