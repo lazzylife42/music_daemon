@@ -4,9 +4,6 @@
 - [x] Step 1: Rekordbox XML import (songs)
 - [x] Step 2: dj_sync ported into modules, audio fingerprint duplicates
 - [ ] Step 3: Discogs (match, review, wantlist, collection sync): first real run on 🏠 House Music
-  - [x] `discogs budget 150`: best basket for a budget (most played songs per franc, an album
-        counts once), prices in CHF (`curr_abbr=CHF`), shipping as a flat estimate per record
-        (unknown to the API), `--refresh` to reprice only the basket
 - [ ] Step 4: Cloudflare dashboard (read-only first, command queue polled by the Mac),
       lifecycle yt -> wanted -> owned_vinyl -> ripped -> upgraded
 

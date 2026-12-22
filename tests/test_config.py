@@ -20,7 +20,7 @@ def lib(tmp_path):
 def test_defaults_are_filled_in(tmp_path, lib):
     config = cfg.load_config(write(tmp_path, {"library": {"path": str(lib)}}))
     assert config["sync"]["threads"] == 2
-    assert config["discogs"]["min_condition"] == "VG"
+    assert config["discogs"]["max_candidates"] == 4
     assert config["library"]["path"] == str(lib)
 
 
@@ -77,7 +77,6 @@ def test_library_path_must_exist(tmp_path):
         ("sync", {"playlists": "url"}, "sync.playlists must be a list"),
         ("sync", {"playlists": [{"name": "no url"}]}, "Invalid sync.playlists entry"),
         ("rekordbox", {"xml_path": "/nope.xml"}, "xml_path not found"),
-        ("discogs", {"min_condition": "Good"}, "min_condition"),
         ("discogs", {"max_candidates": 0}, "max_candidates"),
         ("discogs", {"max_candidates": 11}, "max_candidates"),
         ("discogs", {"playlists": "House"}, "playlists"),

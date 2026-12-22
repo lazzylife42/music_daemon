@@ -8,7 +8,6 @@ import yaml
 logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = "~/.config/music_daemon/config.yaml"
-DISCOGS_CONDITIONS = ("M", "NM", "VG+", "VG", "G+", "G", "F", "P")
 
 DEFAULTS = {
     "library": {
@@ -25,16 +24,10 @@ DEFAULTS = {
     "rekordbox": {
         "xml_path": None,
     },
-    "analyzer": {
-        "bpm": True,
-        "key": True,
-        "engine": "librosa",
-    },
     "discogs": {
         "playlists": [],  # Rekordbox playlist names whose songs are looked up
         "token_env": "DISCOGS_TOKEN",  # the token itself never lives in the config file
         "max_candidates": 4,
-        "min_condition": "VG",
     },
 }
 
@@ -114,11 +107,6 @@ def _validate_discogs(config: dict) -> None:
     if not isinstance(names, list) or not all(isinstance(n, str) and n for n in names):
         raise ValueError("discogs.playlists must be a list of Rekordbox playlist names")
     _require_int("discogs", "max_candidates", discogs["max_candidates"], 1, 10)
-    if discogs["min_condition"] not in DISCOGS_CONDITIONS:
-        raise ValueError(
-            f"discogs.min_condition must be one of {', '.join(DISCOGS_CONDITIONS)}, "
-            f"got {discogs['min_condition']!r}"
-        )
     if not discogs["token_env"] or not isinstance(discogs["token_env"], str):
         raise ValueError("discogs.token_env must be the name of an environment variable")
 

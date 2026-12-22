@@ -1,4 +1,5 @@
 """Shared fixtures: a temporary library with its database, a fake YouTube, synthetic audio."""
+import logging
 import wave
 from pathlib import Path
 
@@ -22,6 +23,17 @@ def make_wav(path: Path, rate: int, tenths: int = 1) -> None:
         w.setsampwidth(2)
         w.setframerate(rate)
         w.writeframes(b"\x00\x00" * (rate * tenths // 10))
+
+
+@pytest.fixture(autouse=True)
+def _reset_logging():
+    """CLI tests attach handlers to captured streams that pytest closes afterwards."""
+    yield
+    logger = logging.getLogger("music_daemon")
+    for h in list(logger.handlers):
+        h.close()
+        logger.removeHandler(h)
+    logger.propagate = True
 
 
 @pytest.fixture

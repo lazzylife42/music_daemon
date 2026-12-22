@@ -75,7 +75,7 @@ references is never moved or renamed.
 ## Discogs flow
 
 ```
-import-rekordbox -> dg match -> dg web -> dg match -> dg want -> (buy) -> dg owned
+import-rekordbox -> dg match -> dg web -> dg match -> dg want -> (buy on Discogs) -> dg owned
 ```
 
 1. `mdm import-rekordbox`: songs and play counts.
@@ -86,8 +86,7 @@ import-rekordbox -> dg match -> dg web -> dg match -> dg want -> (buy) -> dg own
    Discogs link). Choices are saved at once; stop and resume any time.
 4. `dg match` again: prices the records chosen by hand.
 5. `dg want --dry-run`, then `dg want`: adds the pressings to your wantlist (note: the song ids).
-6. `dg budget 150 [--refresh] [--shipping 12]`: best basket for an amount, most played songs
-   per franc, shipping as a flat estimate per record.
+6. Shop on discogs.com (Marketplace > Wantlist, grouped by seller to share shipping).
 7. After buying, add the records to your Discogs collection, then `dg owned --dry-run` and
    `dg owned`: songs become owned, their other pressings leave the wantlist.
 

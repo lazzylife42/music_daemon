@@ -8,8 +8,6 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
     "click>=8.1",
-    "rich>=13.0",
-    "textual>=0.50",
     "mutagen>=1.47",
     "yt-dlp>=2024.1",
     "pyyaml>=6.0",
@@ -18,7 +16,6 @@ dependencies = [
 
 [project.optional-dependencies]
 analyze = [
-    "librosa>=0.10",
     "numpy>=1.26",  # spectral cutoff
 ]
 dev = [

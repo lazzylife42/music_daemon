@@ -174,12 +174,9 @@ def reviewed_ids() -> set[str]:
     return {r.video_id for r in T.select(T.video_id).where((T.origin == "review") & (T.status == "ok"))}
 
 
-def blocked_ids(max_attempts: int) -> set[str]:
-    """Tracks we stop retrying: unavailable, or failed too many times."""
-    T = db.YtTrack
-    rows = T.select(T.video_id).where(
-        (T.status == "unavailable") | ((T.status == "failed") & (T.attempts >= max_attempts)))
-    return {r.video_id for r in rows}
+def blocked_ids() -> set[str]:
+    """Tracks we stop retrying: the ones review lists, answered or not."""
+    return {t.video_id for t in to_review(include_answered=True)}
 
 
 def reset_failed() -> int:
@@ -460,7 +457,7 @@ def sync(config: dict, pinned: frozenset[str], extra_urls: list[str], dry_run: b
                 record_entry(entry, now)
             stems[pl.playlist_id] = sync_playlist(pl, now, config["sync"]["strip_emoji_filenames"])
 
-        blocked = set() if retry_failed else blocked_ids(MAX_ATTEMPTS)
+        blocked = set() if retry_failed else blocked_ids()
         confirmed = reviewed_ids()
         for pl in playlists:
             for entry in pl.entries:

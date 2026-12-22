@@ -206,47 +206,6 @@ def discogs_match(ctx: click.Context, limit: int | None, retry_none: bool) -> No
     ctx.exit(discogs.match(ctx.obj["config"], limit, retry_none))
 
 
-@discogs_group.command("review")
-@click.pass_context
-def discogs_review(ctx: click.Context) -> None:
-    """Pick the record of songs found on several (or never on vinyl), then link the songs
-    found nowhere by pasting a Discogs link."""
-    config = ctx.obj["config"]
-    client = discogs.client_from_config(config)
-    todo = list(db.DiscogsMatch.select().where(db.DiscogsMatch.status.in_(("ambiguous", "none")))
-                .order_by(db.DiscogsMatch.status, db.DiscogsMatch.id))  # ambiguous first
-    if not todo:
-        click.echo("Nothing to review")
-        return
-    for n, m in enumerate(todo, start=1):
-        click.echo(f"\n[{n}/{len(todo)}] {m.song.artist} - {m.song.title}")
-        # songs found nowhere are not searched again: the search would find nothing again
-        results = discogs.search(client, m.song) if m.status == "ambiguous" else []
-        if not results:
-            query = quote_plus(f"{m.song.artist} {m.song.title}".strip())
-            click.echo(f"  not found, search by hand: https://www.discogs.com/search/?q={query}")
-        for i, r in enumerate(results, start=1):
-            click.echo(f"  {i}. {r['title']} ({r['kind']}, {r.get('year') or '?'}, "
-                       f"{', '.join(r.get('format', [])[:2])})  https://www.discogs.com{r['uri']}")
-        choices = [str(i) for i in range(1, len(results) + 1)] + ["n", "s", "q"]
-        while True:
-            answer = click.prompt("  number, or a Discogs master/release link, "
-                                  "n = no vinyl wanted, s = skip, q = quit").strip()
-            if answer in choices or discogs.parse_discogs_url(answer):
-                break
-            click.echo("  not a choice nor a Discogs link")
-        if answer == "q":
-            break
-        if answer == "s":
-            continue
-        group = (None if answer == "n" else results[int(answer) - 1] if answer.isdigit()
-                 else discogs.parse_discogs_url(answer))
-        best = discogs.choose_group(client, m, group, config["discogs"]["max_candidates"])
-        if group:
-            click.echo("  " + (", ".join(f"{p.lowest_price:.2f} EUR" for p in best)
-                               or "no vinyl for sale now"))
-
-
 @discogs_group.command("web")
 @click.option("--port", type=click.IntRange(1024, 65535), default=8765, show_default=True)
 @click.option("--no-browser", is_flag=True, help="Do not open the page.")
@@ -265,32 +224,12 @@ def discogs_want(ctx: click.Context, dry_run: bool) -> None:
     ctx.exit(discogs.want(ctx.obj["config"], dry_run))
 
 
-@discogs_group.command("budget")
-@click.argument("amount", type=click.FloatRange(0, min_open=True))
-@click.option("--shipping", type=click.FloatRange(0), default=12.0, show_default=True,
-              help="Estimated shipping per record (the API does not give it).")
-@click.option("--currency", default="CHF", show_default=True,
-              type=click.Choice(["CHF", "EUR", "USD", "GBP"]))
-@click.option("--refresh", is_flag=True, help="Reprice the basket's records first (1 s each).")
-@click.pass_context
-def discogs_budget(ctx: click.Context, amount: float, shipping: float, currency: str,
-                   refresh: bool) -> None:
-    """Best basket for AMOUNT: most played songs per franc, an album counts once."""
-    ctx.exit(discogs.budget(ctx.obj["config"], amount, shipping, currency, refresh))
-
-
 @discogs_group.command("owned")
 @dry_run_option
 @click.pass_context
 def discogs_owned(ctx: click.Context, dry_run: bool) -> None:
     """Read your collection: bought songs drop the other pressings from the wantlist."""
     ctx.exit(discogs.owned(ctx.obj["config"], dry_run))
-
-
-@main.command()
-@click.pass_context
-def tui(ctx):
-    ...
 
 
 # --------------------------------------------------------------------------- #

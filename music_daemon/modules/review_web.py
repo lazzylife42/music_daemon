@@ -15,6 +15,12 @@ logger = logging.getLogger(__name__)
 HOST = "127.0.0.1"  # never reachable from the network: the page writes to the database
 
 
+def allowed(method: str, host: str | None, content_type: str, port: int) -> bool:
+    """Requests from another site open in the browser are refused: they name another host
+    (DNS rebinding), or post a form or plain text (no CORS preflight)."""
+    return host == f"{HOST}:{port}" and (method == "GET" or content_type == "application/json")
+
+
 class Review:
     """State of one review session: the Discogs client and the options already fetched."""
 
@@ -99,6 +105,9 @@ def serve(config: dict, port: int, open_browser: bool = True) -> int:
             self.wfile.write(data)
 
         def _api(self, method: str) -> None:
+            if not allowed(method, self.headers.get("Host"), self.headers.get_content_type(), port):
+                self._send(403, b'{"error": "forbidden"}', "application/json")
+                return
             length = int(self.headers.get("Content-Length") or 0)
             status, payload = review.handle(method, self.path, self.rfile.read(length))
             self._send(status, json.dumps(payload).encode(), "application/json")

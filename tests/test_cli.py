@@ -83,29 +83,3 @@ def test_review_session(tmp_path, youtube):
     db.close_db()
     assert rows == {U: "review", W: None}
 
-
-def test_discogs_review_ambiguous_then_none_by_link(tmp_path, monkeypatch):
-    from music_daemon.modules import discogs
-    from tests.test_discogs import FakeDiscogs
-    lib = tmp_path / "lib"
-    lib.mkdir()
-    cfg = write_config(tmp_path / "c.yaml", lib)
-    db.init_db(lib / db.DB_NAME)
-    chord = db.Song.create(artist="Ian Pooley", title="Chord Memory", artist_key="ianpooley", title_key="chordmemory")
-    poison = db.Song.create(artist="Bell Biv DeVoe", title="Poison", artist_key="bbd", title_key="poison")
-    db.DiscogsMatch.create(song=poison, status="none")
-    db.DiscogsMatch.create(song=chord, status="ambiguous")
-    db.close_db()
-    monkeypatch.setattr(discogs, "client_from_config", lambda config: FakeDiscogs())
-
-    result = CliRunner().invoke(cli.main, ["--config", str(cfg), "discogs", "review"],
-                                input="1\nhello\nhttps://www.discogs.com/fr/release/201-Poison\n")
-    db.close_db()
-    assert result.exit_code == 0, result.output
-    assert result.output.index("Chord Memory") < result.output.index("Poison")  # ambiguous first
-    assert "search by hand: https://www.discogs.com/search/?q=Bell+Biv+DeVoe+Poison" in result.output
-    assert "not a choice nor a Discogs link" in result.output and "4.00 EUR" in result.output
-    db.init_db(lib / db.DB_NAME)
-    rows = {m.song.title: (m.status, m.master_id, m.release_id) for m in db.DiscogsMatch.select()}
-    db.close_db()
-    assert rows == {"Chord Memory": ("matched", 10, None), "Poison": ("matched", None, 201)}
