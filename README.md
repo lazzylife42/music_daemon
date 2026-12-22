@@ -14,28 +14,24 @@ python3.11 -m venv .venv
 brew install ffmpeg chromaprint   # spectral cutoff and audio fingerprints (analyze)
 ```
 
-The command is `.venv/bin/music_daemon`. Shortcuts for `~/.zshrc`:
+The command is `.venv/bin/music_daemon`. Optional shortcut for `~/.zshrc` (used below):
 
 ```sh
 alias mdm="$HOME/Desktop/Dev/music_daemon/.venv/bin/music_daemon"
-function dg() {   # discogs commands, token read from the keychain at each call
-  DISCOGS_TOKEN="$(security find-generic-password -s discogs-token -w)" \
-    "$HOME/Desktop/Dev/music_daemon/.venv/bin/music_daemon" discogs "$@"
-}
 ```
 
 ## Config
 
 `~/.config/music_daemon/config.yaml` (or `--config PATH`). An invalid value stops the command
 with an error, nothing falls back silently. The SETTINGS tab of `mdm web` edits the same file (library,
-Rekordbox XML with a Finder dialog on macOS, YouTube and Discogs playlists): it saves only a valid config, and drops the
-comments of the file when it rewrites it.
+Rekordbox XML with a Finder dialog on macOS, YouTube and Discogs playlists): it saves only a valid config, and keeps the
+comments of the file.
 
 ```yaml
 library:
   path: ~/Music/DJ/Library          # required
 rekordbox:
-  xml_path: ~/Music/DJ/Library/dj_sync/rekordbox.xml   # File > Export Collection in xml format
+  xml_path: ~/Music/DJ/Library/rekordbox.xml   # File > Export Collection in xml format
 sync:
   playlists:                        # YouTube playlist URLs, or {url: ..., name: ...}
     - https://www.youtube.com/playlist?list=...
@@ -57,8 +53,7 @@ or type it in Terminal so it never shows in a shell history:
 security add-generic-password -U -a "$USER" -s discogs-token -w   # prompts for the token
 ```
 
-The `DISCOGS_TOKEN` environment variable, when set (the `dg` shortcut sets it), wins over the
-keychain.
+The `DISCOGS_TOKEN` environment variable, when set, wins over the keychain.
 
 YouTube is always called as a guest: no account, no cookies (the config refuses them).
 
@@ -73,7 +68,8 @@ YouTube is always called as a guest: no account, no cookies (the config refuses 
 | `mdm sync rekordbox` | Write `_playlists/rekordbox_yt.xml` for a Rekordbox import |
 | `mdm import-rekordbox` | Fill the songs table (play counts, ratings) from the Rekordbox XML |
 | `mdm stats` / `mdm todo` | What the database knows / what is left to do by hand |
-| `mdm web` | Local page (127.0.0.1): collection stats, YouTube and Discogs reviews, settings; `dg web` opens it on the Discogs review |
+| `mdm web` | Local page (127.0.0.1): collection stats, YouTube and Discogs reviews, settings |
+| `mdm discogs match\|web\|want\|owned` | Vinyl pressings of your songs, see the Discogs flow below |
 
 Every command that moves or writes has `--dry-run`. Moves are journaled; a file Rekordbox
 references is never moved or renamed.
@@ -81,21 +77,21 @@ references is never moved or renamed.
 ## Discogs flow
 
 ```
-import-rekordbox -> dg match -> dg web -> dg match -> dg want -> (buy on Discogs) -> dg owned
+import-rekordbox -> match -> web -> match -> want -> (buy on Discogs) -> owned
 ```
 
 1. `mdm import-rekordbox`: songs and play counts.
-2. `dg match`: finds each song's master on Discogs and its cheapest vinyl pressings. Albums
+2. `mdm discogs match`: finds each song's master on Discogs and its cheapest vinyl pressings. Albums
    holding several of your songs win over singles; songs already in your collection are
    skipped. Resumable, about 1 request per second.
-3. `dg web`: the REVIEW/DISCOGS tab of the local page, for songs found on several records or
+3. `mdm discogs web`: the local page opened on its REVIEW/DISCOGS tab, for songs found on several records or
    nowhere (keys 1-9, n, s, or paste a Discogs link). Choices are saved at once; stop and resume
    any time.
-4. `dg match` again: prices the records chosen by hand.
-5. `dg want --dry-run`, then `dg want`: adds the pressings to your wantlist (note: the song ids).
+4. `mdm discogs match` again: prices the records chosen by hand.
+5. `mdm discogs want --dry-run`, then `mdm discogs want`: adds the pressings to your wantlist (note: the song ids).
 6. Shop on discogs.com (Marketplace > Wantlist, grouped by seller to share shipping).
-7. After buying, add the records to your Discogs collection, then `dg owned --dry-run` and
-   `dg owned`: songs become owned, their other pressings leave the wantlist.
+7. After buying, add the records to your Discogs collection, then `mdm discogs owned --dry-run`
+   and `mdm discogs owned`: songs become owned, their other pressings leave the wantlist.
 
 Prices are the lowest listing of any condition, shipping excluded (the API gives no more).
 

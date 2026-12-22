@@ -153,7 +153,7 @@ def todo() -> None:
 
 @main.group("discogs")
 def discogs_group() -> None:
-    """Vinyl pressings of the songs in discogs.playlists (token from DISCOGS_TOKEN)."""
+    """Vinyl pressings of the songs in discogs.playlists (token: keychain, or DISCOGS_TOKEN)."""
 
 
 @discogs_group.command("match")
