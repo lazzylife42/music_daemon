@@ -3,7 +3,7 @@
 ## Roadmap
 - [x] Step 1: Rekordbox XML import (songs)
 - [x] Step 2: dj_sync ported into modules, audio fingerprint duplicates
-- [ ] Step 3: Discogs (match, review, wantlist, collection sync): first real run on 🏠 House Music
+- [x] Step 3: Discogs (match, review, wantlist, collection sync): first real run on 🏠 House Music
 - [ ] Step 4: Cloudflare dashboard (read-only first, command queue polled by the Mac),
       lifecycle yt -> wanted -> owned_vinyl -> ripped -> upgraded
 
