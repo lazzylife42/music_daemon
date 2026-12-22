@@ -200,9 +200,123 @@ async function loadDiscogs() {
   showSong();  // not awaited: the options search reports its own errors
 }
 
+// ------------------------------------------------------------ settings
+const form = document.getElementById("settings-form");
+const tokenForm = document.getElementById("token-form");
+const checks = document.getElementById("rb-playlists");
+const TOKEN_STATE = {
+  keychain: "● ENREGISTRÉ DANS LE TROUSSEAU",
+  env: "● DONNÉ PAR LA VARIABLE DISCOGS_TOKEN (commande dg) : elle passe avant le trousseau",
+};
+
+function showToken(source) {
+  document.getElementById("token-state").textContent =
+    TOKEN_STATE[source] || "○ ABSENT : les recherches Discogs ne marchent pas sans";
+}
+
+async function loadSettings() {
+  const s = await api("/api/settings");
+  for (const id of ["library_path", "xml_path", "yt_playlists", "max_candidates"]) {
+    document.getElementById(id).value = s[id];
+  }
+  const wanted = new Set(s.discogs_playlists);
+  const known = new Set(s.rekordbox_playlists.map(p => p.name));
+  const rows = s.rekordbox_playlists.map(p => [p.name, `${p.folder ? p.folder + " · " : ""}${n(p.tracks)}`]);
+  for (const name of wanted) if (!known.has(name)) rows.unshift([name, "absente du XML"]);
+  rows.sort((a, b) => wanted.has(b[0]) - wanted.has(a[0]));  // checked first, Rekordbox order kept
+  checks.replaceChildren(...rows.map(([name, where]) => el("label", {},
+    el("input", {type: "checkbox", name: "discogs_playlists", value: name, checked: wanted.has(name)}),
+    el("span", {}, name), el("span", {className: "where"}, where))));
+  if (!rows.length) {
+    checks.replaceChildren(el("p", {className: "hint", style: "padding: 0.75rem"},
+      s.xml_error || "Indique d'abord l'export XML de Rekordbox, puis enregistre."));
+  }
+  document.getElementById("config-path").textContent = `fichier : ${s.config_path}`;
+  showToken(s.token);
+}
+
+document.getElementById("rb-filter").addEventListener("input", e => {
+  const q = e.target.value.trim().toLowerCase();
+  for (const label of checks.querySelectorAll("label")) {
+    label.hidden = q !== "" && !label.textContent.toLowerCase().includes(q);
+  }
+});
+
+form.addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!form.reportValidity()) return;
+  const button = form.querySelector("[type=submit]");
+  button.disabled = true;
+  try {
+    const r = await api("/api/settings", {
+      library_path: form.library_path.value,
+      xml_path: form.xml_path.value,
+      yt_playlists: form.yt_playlists.value,
+      max_candidates: form.max_candidates.value,
+      discogs_playlists: [...checks.querySelectorAll("input:checked")].map(c => c.value),
+    });
+    await loadSettings();
+    say(r.restart ? "Enregistré. Le nouveau dossier sera utilisé au prochain lancement de mdm web."
+                  : "Enregistré.", "ok");
+  } catch (err) {
+    say(`refusé : ${err.message}`, "error");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+const tokenInput = document.getElementById("token");
+const showButton = document.getElementById("token-show");
+showButton.addEventListener("click", () => {
+  const shown = tokenInput.type === "text";
+  tokenInput.type = shown ? "password" : "text";
+  showButton.setAttribute("aria-pressed", String(!shown));
+  showButton.textContent = shown ? "AFFICHER" : "MASQUER";
+});
+
+tokenForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const button = tokenForm.querySelector("[type=submit]");
+  button.disabled = true;
+  say("vérification auprès de Discogs…");
+  try {
+    const r = await api("/api/settings/token", {token: tokenInput.value});
+    tokenInput.value = "";
+    showToken(r.token);
+    say(`Token accepté (compte ${r.username}) et enregistré dans le trousseau.`, "ok");
+  } catch (err) {
+    say(`refusé : ${err.message}`, "error");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// two clicks to delete: no dialog, and no deletion by a stray click
+const removeButton = document.getElementById("token-remove");
+removeButton.addEventListener("click", async () => {
+  if (removeButton.dataset.armed !== "1") {
+    removeButton.dataset.armed = "1";
+    removeButton.textContent = "CONFIRMER LA SUPPRESSION";
+    return;
+  }
+  delete removeButton.dataset.armed;
+  removeButton.textContent = "SUPPRIMER";
+  try {
+    showToken((await api("/api/settings/token", {remove: true})).token);
+    say("Token supprimé du trousseau.", "ok");
+  } catch (err) {
+    say(`erreur : ${err.message}`, "error");
+  }
+});
+removeButton.addEventListener("blur", () => {
+  delete removeButton.dataset.armed;
+  removeButton.textContent = "SUPPRIMER";
+});
+
 const loaders = {
   collection: async () => renderCollection(await api("/api/stats")),
   discogs: loadDiscogs,
+  settings: loadSettings,
 };
 
 async function show(focus = false) {

@@ -60,3 +60,51 @@ def test_discogs_review_without_token_explains(lib, make_config, monkeypatch):
     m = db.DiscogsMatch.create(song=song, status="ambiguous")
     status, body = api.handle("GET", f"/api/discogs/options/{m.id}")
     assert status == 400 and "token" in body["error"]
+
+
+def test_settings_read_and_save(setup):  # noqa: F811
+    config, _fake = setup
+    api = server.Api(config)
+    status, s = api.handle("GET", "/api/settings")
+    assert status == 200 and s["token"] is None
+    assert {"name": "House", "folder": "2K26", "tracks": 2} in s["rekordbox_playlists"]
+    path = config["config_path"]
+    before = open(path, encoding="utf-8").read()
+
+    form = {**s, "max_candidates": 0}
+    assert api.handle("POST", "/api/settings", json.dumps(form).encode())[0] == 400
+    form = {**s, "discogs_playlists": ["Nope"]}
+    status, body = api.handle("POST", "/api/settings", json.dumps(form).encode())
+    assert status == 400 and "Nope" in body["error"]
+    assert open(path, encoding="utf-8").read() == before  # refused: file untouched
+
+    form = {**s, "max_candidates": "3", "discogs_playlists": ["House", "Trap"],
+            "yt_playlists": "https://youtube.com/playlist?list=A\n\nhttps://youtube.com/playlist?list=B | Set"}
+    assert api.handle("POST", "/api/settings", json.dumps(form).encode()) == (200, {"saved": True, "restart": False})
+    assert config["discogs"]["max_candidates"] == 3  # the running page sees it at once
+    assert config["sync"]["playlists"] == ["https://youtube.com/playlist?list=A",
+                                           {"url": "https://youtube.com/playlist?list=B", "name": "Set"}]
+    reloaded = api.handle("GET", "/api/settings")[1]
+    assert reloaded["discogs_playlists"] == ["House", "Trap"]
+    assert reloaded["yt_playlists"].endswith("list=B | Set")
+
+
+def test_token_is_checked_stored_and_never_returned(lib, make_config, monkeypatch, fake_keychain):
+    from music_daemon.web import settings
+    monkeypatch.delenv("DISCOGS_TOKEN", raising=False)
+    api = server.Api(make_config(lib))
+
+    def identity(token):
+        if token != "good":
+            raise ValueError("Discogs refused this token (HTTP 401)")
+        return "me"
+
+    monkeypatch.setattr(settings, "discogs_identity", identity)
+    assert api.handle("POST", "/api/settings/token", b'{"token": "bad"}')[0] == 400
+    assert fake_keychain == {}  # refused: nothing stored
+    assert api.handle("POST", "/api/settings/token", b'{"token": " good "}') == (
+        200, {"token": "keychain", "username": "me"})
+    assert fake_keychain == {"discogs-token": "good"}
+    assert "good" not in json.dumps(api.handle("GET", "/api/settings")[1])
+    assert api.handle("POST", "/api/settings/token", b'{"remove": true}') == (200, {"token": None})
+    assert fake_keychain == {}

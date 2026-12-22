@@ -126,11 +126,19 @@ h1 {
 
 .tabs a[aria-current="page"] span { color: inherit; }
 
+/* stays on screen: the answer to a click far down the page must be seen */
 #status {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
   min-block-size: 1.5em;
   margin: 0.5rem 0 0;
+  padding-block: 0.25rem;
+  background: var(--paper);
   color: var(--dim);
 }
+
+#status:empty { padding: 0; }
 
 #status.error { color: var(--ink); font-weight: 700; }
 
@@ -414,6 +422,85 @@ kbd {
 }
 
 #status.ok { color: var(--ink); }
+
+/* ------------------------------------------------------------------ settings */
+.settings { max-inline-size: 48rem; }
+
+fieldset.panel {
+  min-inline-size: 0;
+  margin-inline: 0;
+  padding: 1rem 0 0;
+  border: 0;
+  border-block-start: 1px solid var(--ink);
+}
+
+/* legends sit under the rule, like the panel titles */
+fieldset.panel legend {
+  float: inline-start;
+  inline-size: 100%;
+  margin: 0 0 1rem;
+  padding: 0;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+}
+
+/* grids sit beside a float: put everything under the legend */
+fieldset.panel > :not(legend) { clear: both; }
+
+.field {
+  display: grid;
+  gap: 0.35rem;
+  margin-block-end: 1.5rem;
+}
+
+.field label { font-weight: 700; letter-spacing: 0.04em; }
+.hint { margin: 0; color: var(--dim); font-size: 0.8125rem; }
+
+.settings :is(input:not([type=checkbox]), textarea) {
+  inline-size: 100%;
+  min-block-size: 3rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: max(1rem, 1em);
+}
+
+.settings textarea { resize: vertical; }
+.settings input[type=number] { inline-size: 8rem; }
+.settings :user-invalid { border-style: dashed; border-width: 2px; }
+
+.row { display: flex; gap: 0.5rem; }
+.row input { flex: 1; }
+
+.checks {
+  max-block-size: 22rem;
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+}
+
+.checks label {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-block-size: 2.75rem;
+  padding: 0.25rem 0.75rem;
+  border-block-end: 1px solid var(--rule);
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.checks label:has(:checked) { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.checks input { inline-size: 1.1rem; block-size: 1.1rem; flex: none; }
+.checks .where { margin-inline-start: auto; color: var(--dim); font-size: 0.8125rem; text-align: end; }
+
+.token-state { margin: 0 0 1.25rem; font-weight: 700; letter-spacing: 0.06em; }
+.actions { align-items: center; }
+#settings-form > .actions { margin-block-start: 2rem; }
+#token-form { margin-block-start: 1rem; }
 
 /* numbers never break */
 .num, .bars .value, time { white-space: nowrap; overflow-wrap: normal; }

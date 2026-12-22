@@ -26,6 +26,17 @@ def make_wav(path: Path, rate: int, tenths: int = 1) -> None:
 
 
 @pytest.fixture(autouse=True)
+def fake_keychain(monkeypatch):
+    """Tests never read nor write the real keychain."""
+    from music_daemon import keychain
+    store: dict[str, str] = {}
+    monkeypatch.setattr(keychain, "get", store.get)
+    monkeypatch.setattr(keychain, "put", store.__setitem__)
+    monkeypatch.setattr(keychain, "delete", lambda service: store.pop(service, None))
+    return store
+
+
+@pytest.fixture(autouse=True)
 def _reset_logging():
     """CLI tests attach handlers to captured streams that pytest closes afterwards."""
     yield

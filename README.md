@@ -27,7 +27,9 @@ function dg() {   # discogs commands, token read from the keychain at each call
 ## Config
 
 `~/.config/music_daemon/config.yaml` (or `--config PATH`). An invalid value stops the command
-with an error, nothing falls back silently.
+with an error, nothing falls back silently. The SETTINGS tab of `mdm web` edits the same file (library,
+Rekordbox XML, YouTube and Discogs playlists): it saves only a valid config, and drops the
+comments of the file when it rewrites it.
 
 ```yaml
 library:
@@ -48,11 +50,15 @@ discogs:
 ## Secrets
 
 Never in a file. The Discogs personal token (discogs.com > Settings > Developers) goes in the
-macOS keychain, typed in Terminal so it never shows in a shell history:
+system keychain: paste it in `mdm web` > SETTINGS (checked with Discogs first, never shown back),
+or type it in Terminal so it never shows in a shell history:
 
 ```sh
 security add-generic-password -U -a "$USER" -s discogs-token -w   # prompts for the token
 ```
+
+The `DISCOGS_TOKEN` environment variable, when set (the `dg` shortcut sets it), wins over the
+keychain.
 
 YouTube is always called as a guest: no account, no cookies (the config refuses them).
 

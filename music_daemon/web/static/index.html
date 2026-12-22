@@ -49,7 +49,85 @@
 
   <section id="settings" aria-labelledby="h-settings" hidden>
     <h2 id="h-settings" tabindex="-1">SETTINGS <span>// dossiers, playlists, token</span></h2>
-    <p class="todo">[ ÉTAPE 3 ] Pas encore là : en attendant, <code>~/.config/music_daemon/config.yaml</code>.</p>
+
+    <form id="settings-form" class="settings" aria-labelledby="h-settings">
+      <fieldset class="panel">
+        <legend>BIBLIOTHÈQUE</legend>
+        <div class="field">
+          <label for="library_path">Dossier de la bibliothèque <span aria-hidden="true">*</span></label>
+          <input id="library_path" name="library_path" type="text" required
+                 autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"
+                 aria-describedby="library_path-hint">
+          <p class="hint" id="library_path-hint">Le dossier qui contient tes morceaux et dj_sync.db.
+            Un changement prend effet au prochain lancement de mdm web.</p>
+        </div>
+        <div class="field">
+          <label for="xml_path">Export XML de Rekordbox</label>
+          <input id="xml_path" name="xml_path" type="text"
+                 autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"
+                 aria-describedby="xml_path-hint">
+          <p class="hint" id="xml_path-hint">Rekordbox : Fichier &gt; Exporter la collection au format xml.</p>
+        </div>
+      </fieldset>
+
+      <fieldset class="panel">
+        <legend>YOUTUBE</legend>
+        <div class="field">
+          <label for="yt_playlists">Playlists à synchroniser</label>
+          <textarea id="yt_playlists" name="yt_playlists" rows="4"
+                    autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"
+                    aria-describedby="yt_playlists-hint"></textarea>
+          <p class="hint" id="yt_playlists-hint">Une URL par ligne. « URL | nom » pour choisir le nom
+            du fichier m3u8. Jamais de compte : YouTube est lu en invité.</p>
+        </div>
+      </fieldset>
+
+      <fieldset class="panel">
+        <legend>DISCOGS</legend>
+        <div class="field">
+          <label for="rb-filter">Playlists Rekordbox à chercher en vinyle</label>
+          <input id="rb-filter" type="search" placeholder="filtrer…"
+                 autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"
+                 aria-describedby="rb-hint" aria-controls="rb-playlists">
+          <p class="hint" id="rb-hint">Les morceaux des playlists cochées sont cherchés par dg match.</p>
+          <div id="rb-playlists" class="checks" role="group" aria-label="Playlists Rekordbox"></div>
+        </div>
+        <div class="field">
+          <label for="max_candidates">Pressages gardés par morceau</label>
+          <input id="max_candidates" name="max_candidates" type="number" min="1" max="10" required
+                 inputmode="numeric" aria-describedby="max_candidates-hint">
+          <p class="hint" id="max_candidates-hint">Les moins chers en vente, de 1 à 10.</p>
+        </div>
+      </fieldset>
+
+      <div class="actions">
+        <button class="act primary" type="submit">ENREGISTRER</button>
+        <p class="hint" id="config-path"></p>
+      </div>
+    </form>
+
+    <form id="token-form" class="settings" aria-labelledby="token-legend">
+      <fieldset class="panel">
+        <legend id="token-legend">TOKEN DISCOGS</legend>
+        <p class="token-state" id="token-state"></p>
+        <div class="field">
+          <label for="token">Nouveau token</label>
+          <div class="row">
+            <!-- autocomplete off: the token belongs in the system keychain, not in the browser's passwords -->
+            <input id="token" name="token" type="password" autocomplete="off" spellcheck="false"
+                   aria-describedby="token-hint">
+            <button class="act" type="button" id="token-show" aria-pressed="false"
+                    aria-controls="token">AFFICHER</button>
+          </div>
+          <p class="hint" id="token-hint">Sur discogs.com : Settings &gt; Developers &gt; Generate new token.
+            Il est vérifié auprès de Discogs, puis gardé dans le trousseau du système, jamais dans un fichier.</p>
+        </div>
+        <div class="actions">
+          <button class="act primary" type="submit">VÉRIFIER ET ENREGISTRER</button>
+          <button class="act" type="button" id="token-remove">SUPPRIMER</button>
+        </div>
+      </fieldset>
+    </form>
   </section>
 </main>
 

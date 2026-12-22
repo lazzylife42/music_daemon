@@ -12,6 +12,7 @@ dependencies = [
     "yt-dlp>=2024.1",
     "pyyaml>=6.0",
     "peewee>=3.17",
+    "keyring>=25.0",
 ]
 
 [project.optional-dependencies]

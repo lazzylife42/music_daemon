@@ -39,7 +39,7 @@ def _resolve_path(path=None) -> str:
     else:
         path = DEFAULT_CONFIG_PATH
         logger.warning(f"Using default path : \"{DEFAULT_CONFIG_PATH}\"")
-    return os.path.expanduser(path)
+    return os.path.abspath(os.path.expanduser(path))
 
 
 def _require_int(section: str, key: str, value, minimum: int, maximum: int | None = None) -> int:
@@ -141,6 +141,42 @@ def _resolve_paths(config: dict, config_path: str) -> None:
         config["rekordbox"]["xml_path"] = xml_path
 
 
+SETTINGS = ("library.path", "rekordbox.xml_path", "sync.playlists", "discogs.playlists",
+            "discogs.max_candidates")  # what the web page may change
+
+
+def _check(raw, path: str) -> dict:
+    """The loaded config for a raw YAML mapping, or ValueError on any invalid field."""
+    _validate_raw(raw)
+    config = _apply_defaults(raw)
+    _validate(config)
+    _resolve_paths(config, path)
+    config["config_path"] = path
+    return config
+
+
+def save_settings(path: str, changes: dict) -> dict:
+    """Apply {"section.key": value} to the YAML file, only if the result is valid. The file is
+    replaced in one step (no half written config). Returns the new loaded config."""
+    unknown = set(changes) - set(SETTINGS)
+    if unknown:
+        raise ValueError(f"Not a setting: {', '.join(sorted(unknown))}")
+    with open(path, encoding="utf-8") as f:
+        raw = yaml.safe_load(f) or {}
+    for dotted, value in changes.items():
+        section, key = dotted.split(".")
+        if not isinstance(raw.get(section), dict):
+            raw[section] = {}
+        raw[section][key] = value
+    config = _check(copy.deepcopy(raw), path)
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        yaml.safe_dump(raw, f, allow_unicode=True, sort_keys=False)
+    os.replace(tmp, path)
+    logger.info("Config saved: %s", ", ".join(sorted(changes)))
+    return config
+
+
 def load_config(path=None) -> dict:
     """Load config from path, or generate default if not found."""
     explicit_path = path is not None
@@ -160,9 +196,6 @@ def load_config(path=None) -> dict:
     except yaml.YAMLError as exc:
         raise ValueError(f"Invalid YAML in {path}: {exc}") from exc
 
-    _validate_raw(config)
-    config = _apply_defaults(config)
-    _validate(config)
-    _resolve_paths(config, path)
+    config = _check(config, path)
     logger.debug(f"Config loaded from {path}")
     return config

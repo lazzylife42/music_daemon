@@ -21,6 +21,10 @@ class DiscogsReview:
             self._client = discogs.client_from_config(self.config)  # ValueError without token
         return self._client
 
+    def forget_client(self) -> None:
+        """The token changed: the next search makes a client with the new one."""
+        self._client = None
+
     def queue(self) -> list[dict]:
         rows = (db.DiscogsMatch.select().where(db.DiscogsMatch.status.in_(("ambiguous", "none")))
                 .order_by(db.DiscogsMatch.status, db.DiscogsMatch.id))  # ambiguous first

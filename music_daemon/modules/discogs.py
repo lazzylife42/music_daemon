@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
-from music_daemon import db
+from music_daemon import db, keychain
 from music_daemon.modules import rekordbox
 from music_daemon.modules.scanner import now_iso
 from music_daemon.utils.tags import normalize, strip_featuring, strip_original_mix
@@ -85,11 +85,19 @@ class DiscogsClient:
             page += 1
 
 
+def token_source(config: dict) -> str | None:
+    """Where the token comes from: "env", "keychain", or None when there is none."""
+    if os.environ.get(config["discogs"]["token_env"]):
+        return "env"
+    return "keychain" if keychain.get(keychain.DISCOGS_TOKEN) else None
+
+
 def client_from_config(config: dict) -> DiscogsClient:
-    name = config["discogs"]["token_env"]
-    token = os.environ.get(name)
+    """Token from the environment variable, else from the keychain (mdm web > SETTINGS)."""
+    token = os.environ.get(config["discogs"]["token_env"]) or keychain.get(keychain.DISCOGS_TOKEN)
     if not token:
-        raise ValueError(f"Discogs token missing: set the {name} environment variable")
+        raise ValueError("Discogs token missing: add it in mdm web > SETTINGS "
+                         f"(or set the {config['discogs']['token_env']} environment variable)")
     return DiscogsClient(token)
 
 
