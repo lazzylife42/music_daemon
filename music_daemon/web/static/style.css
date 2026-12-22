@@ -31,13 +31,16 @@
   accent-color: var(--ink);
 }
 
-*, *::before, *::after { box-sizing: border-box; }
+*, *::before, *::after { box-sizing: border-box; min-width: 0; }
+
+html { overflow-x: clip; }
 
 body {
   margin: 0 auto;
   max-inline-size: 72rem;
-  padding: 2rem clamp(1rem, 4vw, 3rem) 3rem;
-  font: 0.875rem/1.5 var(--mono);
+  padding: 2rem max(1rem, 4vw) 3rem;
+  font: 0.9375rem/1.55 var(--mono);
+  overflow-wrap: break-word;  /* only an over-long word (a path) breaks, never a normal one */
   color: var(--ink);
   background-color: var(--paper);
   background-image:
@@ -71,13 +74,14 @@ code {
 .kicker, .meta, .mark {
   margin: 0;
   color: var(--dim);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   letter-spacing: 0.04em;
 }
 
 h1 {
   margin: 0.25rem 0;
-  font-size: clamp(2.25rem, 7vw, 4.5rem);
+  font-size: clamp(2rem, 9vw, 4.5rem);
+  overflow-wrap: normal;
   font-weight: 300;
   line-height: 1;
   letter-spacing: -0.03em;
@@ -87,6 +91,7 @@ h1 {
   font-size: 1.25rem;
   line-height: 1.6;
   letter-spacing: 0.5em;
+  white-space: nowrap;
   text-align: end;
   color: var(--ink);
 }
@@ -104,7 +109,7 @@ h1 {
 
 .tabs a {
   display: inline-block;
-  padding: 0.25rem 0.5rem;
+  padding: 0.6rem 0.5rem;  /* 44px targets */
   text-decoration: none;
   letter-spacing: 0.08em;
   border: 1px solid transparent;
@@ -170,8 +175,10 @@ h2:focus { outline: none; }
 h3 {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
   margin: 0 0 1rem;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   letter-spacing: 0.35em;
 }
@@ -179,22 +186,26 @@ h3 {
 /* ------------------------------------------------------------------ figures */
 .figures {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   gap: 1.5rem 2rem;
   margin: 0;
 }
 
-.figures div { border-inline-start: 1px solid var(--rule); padding-inline-start: 0.75rem; }
+.figures div {
+  container-type: inline-size;
+  border-inline-start: 1px solid var(--rule);
+  padding-inline-start: 0.75rem;
+}
 
 .figures dt {
   color: var(--dim);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   letter-spacing: 0.15em;
 }
 
 .figures dd {
   margin: 0;
-  font-size: clamp(2rem, 5vw, 3.25rem);
+  font-size: clamp(1.75rem, 24cqi, 3.25rem);
   font-weight: 200;
   line-height: 1.1;
   letter-spacing: -0.04em;
@@ -202,7 +213,8 @@ h3 {
 }
 
 .figures dd small {
-  font-size: 0.75rem;
+  display: block;  /* "/ total" under the number, never beside it */
+  font-size: 0.8125rem;
   letter-spacing: 0.04em;
   color: var(--dim);
 }
@@ -210,7 +222,7 @@ h3 {
 /* ------------------------------------------------------------------ bars */
 .bars {
   display: grid;
-  grid-template-columns: minmax(8rem, 16rem) 1fr auto;
+  grid-template-columns: minmax(0, 14rem) minmax(4rem, 1fr) auto;
   gap: 0.5rem 1rem;
   align-items: center;
   margin: 0;
@@ -241,6 +253,8 @@ h3 {
   gap: 0 3rem;
 }
 
+.scroll { overflow-x: auto; }
+
 table {
   inline-size: 100%;
   border-collapse: collapse;
@@ -250,9 +264,10 @@ th {
   text-align: start;
   font-weight: 400;
   color: var(--dim);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   letter-spacing: 0.15em;
   border-block-end: 1px solid var(--ink);
+  overflow-wrap: normal;
   padding: 0.25rem 0.5rem 0.25rem 0;
 }
 
@@ -277,7 +292,7 @@ footer {
   padding-block-start: 0.75rem;
   border-block-start: 1px solid var(--ink);
   color: var(--dim);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   letter-spacing: 0.08em;
 }
 
@@ -286,7 +301,11 @@ footer {
   .tabs a[aria-current="page"] { border-color: Highlight; }
 }
 
-@media (max-width: 40rem) {
+@media (max-width: 48rem) {
   .mark { display: none; }
-  .bars { grid-template-columns: minmax(6rem, 10rem) 1fr auto; }
+  .bars { grid-template-columns: minmax(0, 9rem) minmax(3rem, 1fr) auto; }
+  th + th, td + td { padding-inline-start: 0.75rem; }
 }
+
+/* numbers never break */
+.num, .bars .value, time { white-space: nowrap; overflow-wrap: normal; }

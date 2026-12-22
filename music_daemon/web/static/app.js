@@ -55,10 +55,10 @@ function bars(rows) {
 
 function table(head, rows) {
   if (!rows.length) return el("p", {className: "empty"}, "rien pour l'instant");
-  return el("table", {},
+  return el("div", {className: "scroll"}, el("table", {},
     el("thead", {}, el("tr", {}, ...head.map(([h, num]) => el("th", {className: num ? "num" : ""}, h)))),
     el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map((c, i) =>
-      el("td", {className: head[i][1] ? "num" : ""}, typeof c === "number" ? n(c) : c ?? "—"))))));
+      el("td", {className: head[i][1] ? "num" : ""}, typeof c === "number" ? n(c) : c ?? "—")))))));
 }
 
 function renderCollection(s) {
@@ -83,10 +83,10 @@ function renderCollection(s) {
         ["ANALYZED", s.files.analyzed, s.files.total]]))),
     panel("PLAYLISTS", `// ${n(s.playlists.length)} SYNCED`, table(
       [["NAME"], ["TRACKS", true], ["REMOVED", true], ["SYNCED"]],
-      s.playlists.map(p => [p.name, p.active, p.removed, (p.last_synced || "never").slice(0, 10)]))),
+      s.playlists.map(p => [p.name, p.active, p.removed, el("time", {}, (p.last_synced || "never").slice(0, 10))]))),
     el("div", {className: "columns"},
       panel("PRUNES", "// LAST 3", table([["RUN"], ["MOVED", true], ["RESTORED", true]],
-        s.prunes.map(r => [r.run_id.slice(0, 16).replace("T", " "), r.n, r.undone]))),
+        s.prunes.map(r => [el("time", {}, r.run_id.slice(0, 16).replace("T", " ")), r.n, r.undone]))),
       panel("PROBLEMS", "// FIRST 20", table([["STATUS"], ["TRACK"], ["TRIES", true]],
         s.problems.map(r => [r.status, r.title || r.video_id, r.attempts])))),
     el("p", {className: "empty"}, `LIBRARY: ${s.library}`),
