@@ -1,3 +1,4 @@
+import pytest
 import json
 
 from music_daemon import db
@@ -145,3 +146,22 @@ def test_yt_review_api(tmp_path, youtube):
     rows = dict(db.database.execute_sql("SELECT video_id, origin FROM tracks").fetchall())
     db.close_db()
     assert rows == {U: "review", W: None}
+
+
+def test_finder_picker(monkeypatch, tmp_path):
+    import subprocess
+    import sys
+
+    from music_daemon.web import settings
+    cmd = settings.picker_command("xml", str(tmp_path))
+    assert cmd[0] == "osascript" and cmd[-1] == str(tmp_path)  # paths are arguments, not script text
+    assert str(tmp_path) not in " ".join(cmd[1:-1])
+    with pytest.raises(ValueError):
+        settings.picker_command("anything", "")
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    answers = iter([subprocess.CompletedProcess([], 0, "/Volumes/USB/Library/\n", ""),
+                    subprocess.CompletedProcess([], 1, "", "execution error: User canceled. (-128)")])
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: next(answers))
+    assert settings.pick_path("library", str(tmp_path)) == "/Volumes/USB/Library"
+    assert settings.pick_path("library", str(tmp_path)) is None

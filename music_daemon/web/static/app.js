@@ -371,6 +371,29 @@ form.addEventListener("submit", async e => {
   }
 });
 
+// the server opens the Finder dialog (a page never sees real paths), then fills the field
+for (const button of form.querySelectorAll("[data-pick]")) {
+  button.addEventListener("click", async () => {
+    const input = document.getElementById(button.getAttribute("aria-controls"));
+    button.disabled = true;
+    say("choisis dans la fenêtre du Finder…");
+    try {
+      const {path} = await api("/api/settings/pick", {kind: button.dataset.pick, start: input.value});
+      if (path) {
+        input.value = path;
+        say("Chemin choisi : clique ENREGISTRER pour le garder.", "ok");
+      } else {
+        say("");
+      }
+    } catch (err) {
+      say(`erreur : ${err.message}`, "error");
+    } finally {
+      button.disabled = false;
+      input.focus();
+    }
+  });
+}
+
 const tokenInput = document.getElementById("token");
 const showButton = document.getElementById("token-show");
 showButton.addEventListener("click", () => {

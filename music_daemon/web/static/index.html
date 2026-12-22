@@ -58,17 +58,23 @@
         <legend>BIBLIOTHÈQUE</legend>
         <div class="field">
           <label for="library_path">Dossier de la bibliothèque <span aria-hidden="true">*</span></label>
-          <input id="library_path" name="library_path" type="text" required
-                 autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"
-                 aria-describedby="library_path-hint">
+          <div class="row">
+            <input id="library_path" name="library_path" type="text" required
+                   autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"
+                   aria-describedby="library_path-hint">
+            <button class="act" type="button" data-pick="library" aria-controls="library_path">PARCOURIR…</button>
+          </div>
           <p class="hint" id="library_path-hint">Le dossier qui contient tes morceaux et dj_sync.db.
             Un changement prend effet au prochain lancement de mdm web.</p>
         </div>
         <div class="field">
           <label for="xml_path">Export XML de Rekordbox</label>
-          <input id="xml_path" name="xml_path" type="text"
-                 autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"
-                 aria-describedby="xml_path-hint">
+          <div class="row">
+            <input id="xml_path" name="xml_path" type="text"
+                   autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"
+                   aria-describedby="xml_path-hint">
+            <button class="act" type="button" data-pick="xml" aria-controls="xml_path">PARCOURIR…</button>
+          </div>
           <p class="hint" id="xml_path-hint">Rekordbox : Fichier &gt; Exporter la collection au format xml.</p>
         </div>
       </fieldset>

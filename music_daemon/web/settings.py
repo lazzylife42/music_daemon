@@ -1,7 +1,10 @@
 # music_daemon/web/settings.py
 """Settings API: the config fields a person may change from the page, and the Discogs token.
 The token goes to the keychain only after Discogs accepted it, and is never sent back."""
+import logging
 import os
+import subprocess
+import sys
 from collections.abc import Callable
 
 from music_daemon import config as cfg
@@ -22,6 +25,49 @@ def parse_yt_lines(text: str) -> list:
 def yt_lines(items: list) -> str:
     return "\n".join(i if isinstance(i, str) else f"{i['url']} | {i['name']}" if i.get("name")
                      else i["url"] for i in items)
+
+
+logger = logging.getLogger(__name__)
+
+# The browser never gives a page the real path of a folder: the server, on this Mac, opens
+# the Finder's own dialog. Values go in as arguments, never into the script text.
+PICKERS = {
+    "library": "choose folder with prompt (item 1 of argv)",
+    "xml": 'choose file with prompt (item 1 of argv) of type {"public.xml"}',
+}
+PROMPTS = {"library": "Dossier de la bibliothèque", "xml": "Export XML de Rekordbox"}
+
+
+def picker_command(kind: str, start: str) -> list[str]:
+    """osascript command for the Finder dialog, opened at start when it is a folder."""
+    if kind not in PICKERS:
+        raise ValueError(f"nothing to pick for {kind!r}")
+    choose = PICKERS[kind]
+    if os.path.isdir(start):
+        choose += " default location (POSIX file (item 2 of argv))"
+    script = ["on run argv", "activate", f"return POSIX path of ({choose})", "end run"]
+    return ["osascript", *(a for line in script for a in ("-e", line)), PROMPTS[kind], start]
+
+
+def pick_path(kind: str, start: str = "") -> str | None:
+    """The path chosen in the Finder dialog, None when cancelled."""
+    if sys.platform != "darwin":  # shortcut: Finder only, add a picker per OS if someone needs it
+        raise ValueError("the file dialog exists on macOS only: type the path")
+    start = os.path.expanduser(start)
+    if not os.path.isdir(start):
+        start = os.path.dirname(start)
+    try:
+        done = subprocess.run(picker_command(kind, start), capture_output=True, text=True,
+                              timeout=600)
+    except subprocess.TimeoutExpired:
+        return None
+    if done.returncode != 0:
+        if "-128" in done.stderr:  # the person pressed Cancel
+            return None
+        logger.error("Finder dialog failed: %s", done.stderr.strip())
+        raise RuntimeError(f"the Finder dialog failed: {done.stderr.strip()}")
+    path = done.stdout.strip()
+    return path.rstrip("/") or path
 
 
 def discogs_identity(token: str) -> str:
@@ -106,6 +152,8 @@ class Settings:
             return 200, self.get()
         if method == "POST" and parts == []:
             return 200, self.save(body)
+        if method == "POST" and parts == ["pick"]:
+            return 200, {"path": pick_path(str(body.get("kind")), str(body.get("start", "")))}
         if method == "POST" and parts == ["token"]:
             return 200, self.token(body)
         return 404, {"error": "not found"}

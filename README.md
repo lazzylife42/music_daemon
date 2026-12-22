@@ -28,7 +28,7 @@ function dg() {   # discogs commands, token read from the keychain at each call
 
 `~/.config/music_daemon/config.yaml` (or `--config PATH`). An invalid value stops the command
 with an error, nothing falls back silently. The SETTINGS tab of `mdm web` edits the same file (library,
-Rekordbox XML, YouTube and Discogs playlists): it saves only a valid config, and drops the
+Rekordbox XML with a Finder dialog on macOS, YouTube and Discogs playlists): it saves only a valid config, and drops the
 comments of the file when it rewrites it.
 
 ```yaml
