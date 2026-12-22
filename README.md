@@ -79,11 +79,21 @@ YouTube is always called as a guest: no account, no cookies (the config refuses 
 | `mdm sync rekordbox` | Write `_playlists/rekordbox_yt.xml` for a Rekordbox import |
 | `mdm import-rekordbox` | Fill the songs table (play counts, ratings) from the Rekordbox XML |
 | `mdm stats` / `mdm todo` | What the database knows / what is left to do by hand |
+| `mdm daemon install [--hour H]` / `uninstall` | Run `sync yt` then `sync rekordbox` every day (macOS LaunchAgent), see below |
 | `mdm web` | Local page (127.0.0.1): collection stats, YouTube and Discogs reviews, settings |
 | `mdm discogs match\|web\|want\|owned\|info` | Vinyl pressings of your songs, see the Discogs flow below |
 
 Every command that moves or writes has `--dry-run`. Moves are journaled; a file Rekordbox
 references is never moved or renamed.
+
+## Daily run
+
+`mdm daemon install` writes `~/Library/LaunchAgents/com.music_daemon.sync.plist`: every day at
+10:00 (`--hour` to change; at wake if the Mac was asleep) it runs `sync yt` then `sync rekordbox`,
+output in `_logs/launchd.log`. Importing `rekordbox_yt.xml` into Rekordbox stays a manual step.
+Run it now: `launchctl kickstart gui/$(id -u)/com.music_daemon.sync`. Remove: `mdm daemon uninstall`.
+
+Downloads failing with HTTP 403 usually mean yt-dlp is out of date: `.venv/bin/pip install -U yt-dlp`.
 
 ## Discogs flow
 

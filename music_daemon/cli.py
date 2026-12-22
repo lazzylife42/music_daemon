@@ -173,6 +173,31 @@ def discogs_info(ctx: click.Context, limit: int | None) -> None:
     ctx.exit(discogs.describe(ctx.obj["config"], limit))
 
 
+@main.group("daemon")
+def daemon_group() -> None:
+    """Run sync yt then sync rekordbox once a day (macOS LaunchAgent)."""
+
+
+@daemon_group.command("install")
+@click.option("--hour", type=click.IntRange(0, 23), default=10, show_default=True)
+@click.pass_context
+def daemon_install(ctx: click.Context, hour: int) -> None:
+    """Install (or replace) the daily job."""
+    from music_daemon import launchd
+    config = ctx.obj["config"]
+    log = Path(config["library"]["path"]) / scanner.LOGS_DIR / "launchd.log"
+    path = launchd.install(hour, config["config_path"], log)
+    click.echo(f"Daily at {hour:02d}:00: {path}\nOutput: {log}")
+
+
+@daemon_group.command("uninstall")
+def daemon_uninstall() -> None:
+    """Remove the daily job."""
+    from music_daemon import launchd
+    path = launchd.uninstall()
+    click.echo(f"Removed {path}" if path else "No daily job installed")
+
+
 @main.command("web")
 @click.option("--port", type=click.IntRange(1024, 65535), default=8765, show_default=True)
 @click.option("--no-browser", is_flag=True, help="Do not open the page.")

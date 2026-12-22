@@ -60,3 +60,26 @@ def test_prune_refusal_exit_code(tmp_path, youtube):
     assert not (lib / "x" / f"Song [{N}].wav").exists()
     assert invoke(cfg, "undo-prune").exit_code == 0
     assert (lib / "x" / f"Song [{N}].wav").exists()
+
+
+def test_daemon_install_uninstall(tmp_path, monkeypatch):
+    import plistlib
+    from music_daemon import launchd
+    calls = []
+    monkeypatch.setattr(launchd, "AGENTS_DIR", tmp_path / "agents")
+    monkeypatch.setattr(launchd, "_launchctl", lambda *args, check=True: calls.append(args[0]))
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    cfg = write_config(tmp_path / "c.yaml", lib)
+
+    assert invoke(cfg, "daemon", "install", "--hour", "7").exit_code == 0
+    job = plistlib.loads((tmp_path / "agents" / f"{launchd.LABEL}.plist").read_bytes())
+    assert job["StartCalendarInterval"] == {"Hour": 7, "Minute": 0}
+    script = job["ProgramArguments"][2]
+    assert f"--config {cfg} sync yt;" in script and script.endswith("sync rekordbox")
+    assert job["StandardOutPath"] == str(lib / "_logs" / "launchd.log")
+    assert calls == ["bootout", "bootstrap"]
+
+    assert invoke(cfg, "daemon", "uninstall").exit_code == 0
+    assert not (tmp_path / "agents" / f"{launchd.LABEL}.plist").exists()
+    assert "No daily job" in invoke(cfg, "daemon", "uninstall").output

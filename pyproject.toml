@@ -9,7 +9,7 @@ requires-python = ">=3.11"
 dependencies = [
     "click>=8.1",
     "mutagen>=1.47",
-    "yt-dlp>=2024.1",
+    "yt-dlp>=2026.12.12",  # older ones get HTTP 403 from YouTube
     "pyyaml>=6.0",
     "peewee>=3.17",
     "keyring>=25.0",
