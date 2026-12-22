@@ -1,0 +1,100 @@
+# music_daemon
+
+DJ library tools in one CLI: scan and dedupe the audio library, sync YouTube playlists into it,
+import Rekordbox, and find the vinyl pressings of the songs you play on Discogs.
+
+Everything runs on the Mac. State lives in one SQLite file, `dj_sync.db`, at the root of the
+library (the same file the former `dj_sync.py` used, opened as is).
+
+## Install
+
+```sh
+python3.11 -m venv .venv
+.venv/bin/pip install -e '.[analyze,dev]'
+brew install ffmpeg chromaprint   # spectral cutoff and audio fingerprints (analyze)
+```
+
+The command is `.venv/bin/music_daemon`. Shortcuts for `~/.zshrc`:
+
+```sh
+alias mdm="$HOME/Desktop/Dev/music_daemon/.venv/bin/music_daemon"
+function dg() {   # discogs commands, token read from the keychain at each call
+  DISCOGS_TOKEN="$(security find-generic-password -s discogs-token -w)" \
+    "$HOME/Desktop/Dev/music_daemon/.venv/bin/music_daemon" discogs "$@"
+}
+```
+
+## Config
+
+`~/.config/music_daemon/config.yaml` (or `--config PATH`). An invalid value stops the command
+with an error, nothing falls back silently.
+
+```yaml
+library:
+  path: ~/Music/DJ/Library          # required
+rekordbox:
+  xml_path: ~/Music/DJ/Library/dj_sync/rekordbox.xml   # File > Export Collection in xml format
+sync:
+  playlists:                        # YouTube playlist URLs, or {url: ..., name: ...}
+    - https://www.youtube.com/playlist?list=...
+  keep_priority: []                 # library folders whose copy wins a tie
+  threads: 2
+  sleep_interval: 5
+discogs:
+  playlists: ["🏠 House Music"]     # Rekordbox playlists whose songs are looked up
+  max_candidates: 4                 # cheapest pressings kept per song
+```
+
+## Secrets
+
+Never in a file. The Discogs personal token (discogs.com > Settings > Developers) goes in the
+macOS keychain, typed in Terminal so it never shows in a shell history:
+
+```sh
+security add-generic-password -U -a "$USER" -s discogs-token -w   # prompts for the token
+```
+
+YouTube is always called as a guest: no account, no cookies (the config refuses them).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `mdm scan [--prune-duplicates] [--dry-run]` | Scan the library, report duplicates, move the worse copies to `_duplicates` |
+| `mdm undo-prune` | Put the files of the last prune back |
+| `mdm analyze` | Spectral cutoff (real quality) and audio fingerprint of every file |
+| `mdm sync yt [URL...]` | Download what the YouTube playlists miss, write one m3u8 each |
+| `mdm sync rekordbox` | Write `_playlists/rekordbox_yt.xml` for a Rekordbox import |
+| `mdm import-rekordbox` | Fill the songs table (play counts, ratings) from the Rekordbox XML |
+| `mdm review` | Link tracks YouTube will not give to local files, one by one |
+| `mdm stats` / `mdm todo` | What the database knows / what is left to do by hand |
+
+Every command that moves or writes has `--dry-run`. Moves are journaled; a file Rekordbox
+references is never moved or renamed.
+
+## Discogs flow
+
+```
+import-rekordbox -> dg match -> dg web -> dg match -> dg want -> (buy) -> dg owned
+```
+
+1. `mdm import-rekordbox`: songs and play counts.
+2. `dg match`: finds each song's master on Discogs and its cheapest vinyl pressings. Albums
+   holding several of your songs win over singles; songs already in your collection are
+   skipped. Resumable, about 1 request per second.
+3. `dg web`: review page on 127.0.0.1 for songs found on several records or nowhere (paste a
+   Discogs link). Choices are saved at once; stop and resume any time.
+4. `dg match` again: prices the records chosen by hand.
+5. `dg want --dry-run`, then `dg want`: adds the pressings to your wantlist (note: the song ids).
+6. `dg budget 150 [--refresh] [--shipping 12]`: best basket for an amount, most played songs
+   per franc, shipping as a flat estimate per record.
+7. After buying, add the records to your Discogs collection, then `dg owned --dry-run` and
+   `dg owned`: songs become owned, their other pressings leave the wantlist.
+
+Prices are the lowest listing of any condition, shipping excluded (the API gives no more).
+
+## Tests
+
+```sh
+.venv/bin/python -m pytest -q
+```
