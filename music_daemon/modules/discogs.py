@@ -60,11 +60,15 @@ class DiscogsClient:
                     raise RuntimeError(f"Discogs {method} {path}: HTTP {exc.code} "
                                        f"{exc.read()[:200]!r}") from exc
                 wait = 60 if exc.code == 429 else 5 * attempt
+                reason = ("rate limit reached" if exc.code == 429
+                          else f"server error HTTP {exc.code}")
             except (urllib.error.URLError, TimeoutError) as exc:
                 if attempt == MAX_TRIES:
                     raise RuntimeError(f"Discogs {method} {path}: {exc}") from exc
                 wait = 5 * attempt
-            logger.warning("Discogs busy or unreachable, retrying in %d s (%s %s)", wait, method, path)
+                reason = f"unreachable ({exc})"
+            logger.warning("Discogs %s, retrying in %d s (attempt %d/%d, %s %s)",
+                           reason, wait, attempt, MAX_TRIES, method, path)
             time.sleep(wait)
         raise AssertionError("unreachable")
 
