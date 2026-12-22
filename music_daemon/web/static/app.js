@@ -124,7 +124,7 @@ async function showSong() {
   const {queue, pos} = review;
   if (pos >= queue.length) {
     reviewBody.replaceChildren(el("p", {className: "empty"}, queue.length
-      ? "Fin de la liste. Les morceaux passés reviennent au prochain chargement. Lance ensuite dg match pour les prix."
+      ? "Fin de la liste. Les morceaux passés reviennent au prochain chargement. Lance ensuite mdm discogs match pour les prix."
       : "Rien à revoir."));
     return;
   }
