@@ -68,6 +68,7 @@ YouTube is always called as a guest: no account, no cookies (the config refuses 
 | `mdm import-rekordbox` | Fill the songs table (play counts, ratings) from the Rekordbox XML |
 | `mdm review` | Link tracks YouTube will not give to local files, one by one |
 | `mdm stats` / `mdm todo` | What the database knows / what is left to do by hand |
+| `mdm web` | Local page (127.0.0.1): collection stats, Discogs review; `dg web` opens it on the review |
 
 Every command that moves or writes has `--dry-run`. Moves are journaled; a file Rekordbox
 references is never moved or renamed.
@@ -82,8 +83,9 @@ import-rekordbox -> dg match -> dg web -> dg match -> dg want -> (buy on Discogs
 2. `dg match`: finds each song's master on Discogs and its cheapest vinyl pressings. Albums
    holding several of your songs win over singles; songs already in your collection are
    skipped. Resumable, about 1 request per second.
-3. `dg web`: review page on 127.0.0.1 for songs found on several records or nowhere (paste a
-   Discogs link). Choices are saved at once; stop and resume any time.
+3. `dg web`: the REVIEW/DISCOGS tab of the local page, for songs found on several records or
+   nowhere (keys 1-9, n, s, or paste a Discogs link). Choices are saved at once; stop and resume
+   any time.
 4. `dg match` again: prices the records chosen by hand.
 5. `dg want --dry-run`, then `dg want`: adds the pressings to your wantlist (note: the song ids).
 6. Shop on discogs.com (Marketplace > Wantlist, grouped by seller to share shipping).

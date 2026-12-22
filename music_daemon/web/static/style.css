@@ -307,5 +307,113 @@ footer {
   th + th, td + td { padding-inline-start: 0.75rem; }
 }
 
+/* ------------------------------------------------------------------ review */
+.progress { color: var(--dim); letter-spacing: 0.1em; }
+
+.song {
+  margin: 0.25rem 0 0.5rem;
+  font-size: clamp(1.5rem, 4.5vw, 2.5rem);
+  font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.why { margin: 0 0 1.5rem; color: var(--dim); }
+
+.opts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  gap: 1rem;
+}
+
+.opt {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.opt.vinyl { border-color: var(--ink); }
+
+.opt button {
+  all: unset;
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  padding: 0.6rem;
+  cursor: pointer;
+}
+
+.opt button:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.opt button:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
+
+/* covers in black and white, in colour once pointed at */
+.opt img, .opt .noimg {
+  inline-size: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  background: var(--grid);
+  filter: grayscale(1) contrast(1.1);
+}
+
+.opt button:is(:hover, :focus-visible) img { filter: none; }
+
+.opt .key {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-start: 1rem;
+  padding: 0 0.4rem;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+}
+
+.opt .t { font-weight: 700; }
+.opt .s { color: var(--dim); font-size: 0.8125rem; }
+.opt a { padding: 0 0.6rem 0.6rem; font-size: 0.8125rem; }
+
+.link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1.5rem 0 0.75rem;
+}
+
+.link input {
+  flex: 1 1 18rem;
+  min-block-size: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem var(--mono);
+}
+
+.act {
+  min-block-size: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.act.primary { background: var(--ink); color: var(--paper); }
+.act:hover { text-decoration: underline; text-underline-offset: 4px; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.keys { margin-block-start: 2rem; color: var(--dim); font-size: 0.8125rem; }
+
+kbd {
+  font: inherit;
+  padding: 0 0.3rem;
+  border: 1px solid var(--rule);
+}
+
+#status.ok { color: var(--ink); }
+
 /* numbers never break */
 .num, .bars .value, time { white-space: nowrap; overflow-wrap: normal; }

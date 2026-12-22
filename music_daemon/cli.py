@@ -221,9 +221,9 @@ def web(ctx: click.Context, port: int, no_browser: bool) -> None:
 @click.option("--no-browser", is_flag=True, help="Do not open the page.")
 @click.pass_context
 def discogs_web(ctx: click.Context, port: int, no_browser: bool) -> None:
-    """Review in the browser (local page on 127.0.0.1, Ctrl-C to stop)."""
-    from music_daemon.modules import review_web
-    ctx.exit(review_web.serve(ctx.obj["config"], port, not no_browser))
+    """The web page, opened on the Discogs review (127.0.0.1 only, Ctrl-C to stop)."""
+    from music_daemon.web import server
+    ctx.exit(server.serve(ctx.obj["config"], port, not no_browser, tab="discogs"))
 
 
 @discogs_group.command("want")

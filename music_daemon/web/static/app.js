@@ -61,11 +61,15 @@ function table(head, rows) {
       el("td", {className: head[i][1] ? "num" : ""}, typeof c === "number" ? n(c) : c ?? "—")))))));
 }
 
+function renderMeta(s) {
+  document.getElementById("meta").textContent =
+    `SONGS: ${n(s.songs.total)} — PLAYED: ${n(s.songs.played)} — FILES: ${n(s.files.total)} — STATE: ONLINE`;
+}
+
 function renderCollection(s) {
   const dg = s.discogs;
   const tracksTotal = Object.values(s.tracks).reduce((a, b) => a + b, 0);
-  document.getElementById("meta").textContent =
-    `SONGS: ${n(s.songs.total)} — PLAYED: ${n(s.songs.played)} — FILES: ${n(s.files.total)} — STATE: ONLINE`;
+  renderMeta(s);
   document.getElementById("collection-body").replaceChildren(
     figures([
       ["SONGS", s.songs.total], ["PLAYED", s.songs.played, s.songs.total],
@@ -93,8 +97,112 @@ function renderCollection(s) {
   );
 }
 
+// ------------------------------------------------------------ Discogs review
+const review = {queue: [], pos: 0, options: [], busy: false, pending: new Map()};
+const reviewBody = document.getElementById("discogs-body");
+
+function loadOptions(item) {  // searched once per song, the next one prefetched
+  if (!review.pending.has(item.id)) {
+    review.pending.set(item.id, api(`/api/discogs/options/${item.id}`)
+      .catch(e => { review.pending.delete(item.id); throw e; }));
+  }
+  return review.pending.get(item.id);
+}
+
+function optionCard(o, i) {
+  return el("div", {className: "opt" + (/vinyl/i.test(o.format) ? " vinyl" : "")},
+    el("button", {type: "button", onclick: () => choose({pick: i})},
+      i < 9 ? el("span", {className: "key", "aria-hidden": "true"}, String(i + 1)) : null,
+      o.thumb ? el("img", {src: o.thumb, alt: "", loading: "lazy", width: 150, height: 150})
+              : el("div", {className: "noimg"}),
+      el("span", {className: "t"}, o.title),
+      el("span", {className: "s"}, `${o.kind} · ${o.year || "?"} · ${o.format || "?"}`)),
+    el("a", {href: o.url, target: "_blank", rel: "noopener"}, "voir sur Discogs ↗"));
+}
+
+async function showSong() {
+  const {queue, pos} = review;
+  if (pos >= queue.length) {
+    reviewBody.replaceChildren(el("p", {className: "empty"}, queue.length
+      ? "Fin de la liste. Les morceaux passés reviennent au prochain chargement. Lance ensuite dg match pour les prix."
+      : "Rien à revoir."));
+    return;
+  }
+  const item = queue[pos];
+  const head = [
+    el("p", {className: "progress"}, `${String(pos + 1).padStart(3, "0")} / ${queue.length}`),
+    el("p", {className: "song"}, `${item.artist ? item.artist + " – " : ""}${item.title}`),
+    el("p", {className: "why"},
+      item.status === "none" ? "Introuvable automatiquement. " : "Plusieurs disques possibles. ",
+      `${n(item.plays)} lecture(s) · `,
+      el("a", {href: item.search_url, target: "_blank", rel: "noopener"}, "chercher sur Discogs ↗")),
+  ];
+  reviewBody.replaceChildren(...head,
+    el("p", {className: "empty"}, item.status === "ambiguous" ? "recherche des disques…" : ""));
+  review.options = [];
+  if (item.status === "ambiguous") {
+    try { review.options = await loadOptions(item); }
+    catch (e) { say(`erreur : ${e.message}`, "error"); }
+    if (review.queue[review.pos] !== item) return;  // moved on meanwhile
+  }
+  const next = queue[pos + 1];
+  if (next && next.status === "ambiguous") loadOptions(next).catch(() => {});
+  const link = el("input", {type: "url", name: "link", id: "discogs-link", required: true,
+    placeholder: "https://www.discogs.com/master/… ou /release/…", "aria-label": "Lien Discogs"});
+  reviewBody.replaceChildren(...head,
+    review.options.length ? el("div", {className: "opts"}, ...review.options.map(optionCard))
+      : el("p", {className: "empty"}, "Aucune proposition : colle un lien ou passe."),
+    el("form", {className: "link", onsubmit: e => { e.preventDefault(); choose({link: link.value}); }},
+      link, el("button", {className: "act primary", type: "submit"}, "LIER CE DISQUE")),
+    el("div", {className: "actions"},
+      el("button", {className: "act", type: "button", onclick: () => choose({none: true})},
+        "PAS EN VINYLE (n)"),
+      el("button", {className: "act", type: "button", onclick: skip}, "PASSER (s)")));
+}
+
+async function choose(body) {
+  if (review.busy || review.pos >= review.queue.length) return;
+  review.busy = true;
+  const item = review.queue[review.pos];
+  try {
+    const r = await api(`/api/discogs/choose/${item.id}`, body);
+    say(r.status === "skipped" ? `${item.title} : pas en vinyle, retiré.`
+      : `${item.title} : enregistré (prix au prochain discogs match).`, "ok");
+    review.queue.splice(review.pos, 1);
+    showSong();
+  } catch (e) {
+    say(`erreur : ${e.message}`, "error");
+  } finally {
+    review.busy = false;
+  }
+}
+
+function skip() {
+  review.pos += 1;
+  say("");
+  showSong();
+}
+
+document.addEventListener("keydown", e => {
+  if (document.getElementById("discogs").hidden) return;
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest("input, textarea, select, [contenteditable]")) return;  // typing a link
+  if (/^[1-9]$/.test(e.key) && Number(e.key) <= review.options.length) choose({pick: Number(e.key) - 1});
+  else if (e.key === "n") choose({none: true});
+  else if (e.key === "s") skip();
+  else return;
+  e.preventDefault();
+});
+
+async function loadDiscogs() {
+  review.queue = await api("/api/discogs/queue");
+  review.pos = 0;
+  showSong();  // not awaited: the options search reports its own errors
+}
+
 const loaders = {
   collection: async () => renderCollection(await api("/api/stats")),
+  discogs: loadDiscogs,
 };
 
 async function show(focus = false) {
@@ -117,3 +225,4 @@ async function show(focus = false) {
 
 addEventListener("hashchange", () => show(true));
 show();
+if (location.hash && location.hash !== "#collection") api("/api/stats").then(renderMeta).catch(() => {});

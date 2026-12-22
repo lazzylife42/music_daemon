@@ -1,13 +1,15 @@
 # music_daemon/web/server.py
 """The local web page: a static front (static/) and a small JSON API, on 127.0.0.1 only.
-api() holds the logic (tested without a server), serve() the I/O."""
+Api.handle() holds the logic (tested without a server), serve() the I/O."""
 import json
 import logging
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from music_daemon import db
 from music_daemon.modules import stats
+from music_daemon.web.discogs_review import DiscogsReview
 
 logger = logging.getLogger(__name__)
 
@@ -26,14 +28,35 @@ def allowed(method: str, host: str | None, content_type: str, port: int) -> bool
     return host == f"{HOST}:{port}" and (method == "GET" or content_type == "application/json")
 
 
-def api(config: dict, method: str, path: str, body: bytes = b"") -> tuple[int, dict | list]:
-    """(HTTP status, JSON payload) for an API call."""
-    if method == "GET" and path == "/api/stats":
-        return 200, stats.collection_stats(Path(config["library"]["path"]))
-    return 404, {"error": "not found"}
+class Api:
+    """The JSON API, one instance per page server (it keeps the review state)."""
+
+    def __init__(self, config: dict):
+        self.config = config
+        self.discogs = DiscogsReview(config)
+
+    def handle(self, method: str, path: str, body: bytes = b"") -> tuple[int, dict | list]:
+        """(HTTP status, JSON payload) for an API call."""
+        parts = path.strip("/").split("/")
+        try:
+            data = json.loads(body) if body else {}
+            if not isinstance(data, dict):
+                raise ValueError("expected a JSON object")
+            if method == "GET" and parts == ["api", "stats"]:
+                return 200, stats.collection_stats(Path(self.config["library"]["path"]))
+            if parts[:2] == ["api", "discogs"]:
+                return self.discogs.handle(method, parts[2:], data)
+        except (ValueError, db.DiscogsMatch.DoesNotExist) as exc:  # bad id, JSON, choice, no token
+            return 400, {"error": str(exc)}
+        except RuntimeError as exc:  # Discogs unreachable after retries
+            logger.error("%s", exc)
+            return 502, {"error": str(exc)}
+        return 404, {"error": "not found"}
 
 
-def serve(config: dict, port: int, open_browser: bool = True) -> int:
+def serve(config: dict, port: int, open_browser: bool = True, tab: str = "") -> int:
+    api = Api(config)
+
     class Handler(BaseHTTPRequestHandler):
         def _send(self, status: int, data: bytes, kind: str) -> None:
             self.send_response(status)
@@ -52,7 +75,7 @@ def serve(config: dict, port: int, open_browser: bool = True) -> int:
                 self._send(200, (STATIC / name).read_bytes(), kind)
                 return
             length = int(self.headers.get("Content-Length") or 0)
-            status, payload = api(config, method, self.path, self.rfile.read(length))
+            status, payload = api.handle(method, self.path, self.rfile.read(length))
             self._send(status, json.dumps(payload).encode(), "application/json")
 
         def do_GET(self) -> None:  # noqa: N802 (http.server naming)
@@ -69,7 +92,7 @@ def serve(config: dict, port: int, open_browser: bool = True) -> int:
     url = f"http://{HOST}:{port}"
     logger.info("music_daemon on %s (Ctrl-C to stop)", url)
     if open_browser:
-        webbrowser.open(url)
+        webbrowser.open(f"{url}/#{tab}" if tab else url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
