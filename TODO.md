@@ -4,8 +4,6 @@
 - [x] Step 1: Rekordbox XML import (songs)
 - [x] Step 2: dj_sync ported into modules, audio fingerprint duplicates
 - [x] Step 3: Discogs (match, review, wantlist, collection sync): first real run on 🏠 House Music
-- [ ] Step 4: Cloudflare dashboard (read-only first, command queue polled by the Mac),
-      lifecycle yt -> wanted -> owned_vinyl -> ripped -> upgraded
 
 ## Side quests
 - [ ] Visualiser et mesurer ma discographie (je la code moi-même, ML + dataviz)
@@ -20,4 +18,4 @@
   - Métriques : entropie de Shannon des styles/labels, « digger score » (plays × 1/have),
     concentration des plays (part du top 10 %), qualité moyenne par source (cutoff, bitrate).
   - Stack : SQLite (une vue SQL par métrique), export JSON vers une page statique,
-    branchement plus tard sur le dashboard Cloudflare de l'étape 4.
+    affichage dans `mdm web`.
