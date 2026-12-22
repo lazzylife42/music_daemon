@@ -1,2 +1,20 @@
+# Copie ce fichier en ~/.config/music_daemon/config.yaml et adapte les chemins.
 library:
-  path: ~/Music/DJ/Library
+  path: ~/Music/DJ/Library          # obligatoire : le dossier de ta bibliothèque (doit exister)
+
+rekordbox:
+  # Rekordbox : Fichier > Exporter la collection au format xml, puis mets son chemin ici
+  # (utile pour import-rekordbox, discogs et pour ne jamais déplacer un fichier que Rekordbox connaît)
+  xml_path: null                    # ex. ~/Music/DJ/Library/rekordbox.xml
+
+sync:
+  playlists:                        # tes playlists YouTube / YouTube Music (publiques ou non répertoriées)
+    - https://www.youtube.com/playlist?list=REMPLACE_MOI
+    # - {url: https://www.youtube.com/playlist?list=..., name: "Mon nom de playlist"}
+  keep_priority: []                 # dossiers de la bibliothèque dont la copie gagne en cas d'égalité
+  threads: 2                        # téléchargements en parallèle
+  sleep_interval: 5                 # secondes entre deux téléchargements
+
+discogs:
+  playlists: []                     # playlists Rekordbox dont les morceaux sont cherchés en vinyle
+  max_candidates: 4                 # pressages les moins chers gardés par morceau

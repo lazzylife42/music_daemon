@@ -190,7 +190,7 @@ def save_settings(path: str, changes: dict) -> dict:
 
 
 def load_config(path=None) -> dict:
-    """Load config from path, or generate default if not found."""
+    """Load config from path. The default path, when missing, gets a default file to edit."""
     explicit_path = path is not None
     path = _resolve_path(path=path)
 
@@ -200,11 +200,13 @@ def load_config(path=None) -> dict:
     except FileNotFoundError:
         if explicit_path:
             raise FileNotFoundError(f"No config file found at {path}")
-        logger.warning("No config found, generating default...")
+        # first run: never go on with a guessed library (prune would move files in it)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w') as f:
-            yaml.dump(DEFAULTS, f, default_flow_style=False)
-        config = copy.deepcopy(DEFAULTS)
+            yaml.dump({**DEFAULTS, "library": {**DEFAULTS["library"], "path": None}}, f,
+                      default_flow_style=False, allow_unicode=True)
+        raise FileNotFoundError(f"No config found: wrote a default one at {path}. "
+                                "Set library.path in it, then run the command again")
     except yaml.YAMLError as exc:
         raise ValueError(f"Invalid YAML in {path}: {exc}") from exc
 

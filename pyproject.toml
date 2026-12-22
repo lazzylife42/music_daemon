@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "music_daemon"
 version = "0.1.0"
 requires-python = ">=3.11"
+license = {file = "LICENSE"}
+readme = "README.md"
 dependencies = [
     "click>=8.1",
     "mutagen>=1.47",

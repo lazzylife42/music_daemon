@@ -111,3 +111,13 @@ def test_save_settings_keeps_comments(tmp_path):
     with pytest.raises(ValueError):
         save_settings(str(path), {"discogs.max_candidates": 0})
     assert path.read_text(encoding="utf-8") == text  # refused: untouched
+
+
+def test_first_run_writes_a_default_config_and_stops(tmp_path, monkeypatch):
+    import pytest
+    from music_daemon import config as cfg
+    monkeypatch.setattr(cfg, "DEFAULT_CONFIG_PATH", str(tmp_path / "conf" / "config.yaml"))
+    with pytest.raises(FileNotFoundError, match="library.path"):
+        cfg.load_config()
+    with pytest.raises(ValueError, match="library.path"):  # rerun before editing: still refused
+        cfg.load_config()
