@@ -307,3 +307,38 @@ def test_web_review_api(setup):
     priced = {m.song.title: sorted(c.release_id for c in m.candidates) for m in db.DiscogsMatch.select()}
     assert priced == {"Chord Memory": [101, 103], "Bell Biv DeVoe - Poison": [201]}
     assert db.DiscogsMatch.get_by_id(a.id).master_id == 10
+
+
+def test_basket_prefers_plays_per_franc_and_counts_an_album_once():
+    plays = {1: 9, 2: 9, 3: 0}
+    album = dg.Offer(10, 30.0, frozenset({1, 2}))
+    single1 = dg.Offer(11, 20.0, frozenset({1}))
+    cheap = dg.Offer(12, 5.0, frozenset({3}))
+    assert dg.basket([single1, album, cheap], plays, 35.0) == [album, cheap]  # 20/30 > 10/20
+    assert dg.basket([single1, album, cheap], plays, 25.0) == [single1, cheap]
+    assert dg.basket([album], plays, 10.0) == []
+
+
+def test_budget_converts_and_refreshes(setup, monkeypatch):
+    config, fake = setup
+    dg.match(config)
+    base = fake.get
+
+    def get(path, **params):  # CHF prices are 0.9 x EUR; 103 sold out since the match
+        if path.startswith("/marketplace/stats/"):
+            out = base(path, **params)
+            if path.endswith("/103"):
+                out = {"num_for_sale": 0, "lowest_price": None}
+            if params.get("curr_abbr") == "CHF" and out.get("lowest_price"):
+                out = {**out, "lowest_price": {"value": out["lowest_price"]["value"] * 0.9}}
+            return out
+        return base(path, **params)
+
+    monkeypatch.setattr(fake, "get", get)
+    baskets = []
+    real = dg.basket
+    monkeypatch.setattr(dg, "basket", lambda *a: baskets.append(real(*a)) or baskets[-1])
+    dg.budget(config, 40.0, 10.0, "CHF", refresh=True)
+    first, last = baskets[0], baskets[-1]
+    assert [o.release_id for o in first] == [103, 201]  # stored prices: 103 looked cheapest
+    assert [(o.release_id, round(o.cost, 2)) for o in last] == [(101, 20.8), (201, 13.6)]

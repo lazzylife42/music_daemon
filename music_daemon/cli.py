@@ -265,6 +265,20 @@ def discogs_want(ctx: click.Context, dry_run: bool) -> None:
     ctx.exit(discogs.want(ctx.obj["config"], dry_run))
 
 
+@discogs_group.command("budget")
+@click.argument("amount", type=click.FloatRange(0, min_open=True))
+@click.option("--shipping", type=click.FloatRange(0), default=12.0, show_default=True,
+              help="Estimated shipping per record (the API does not give it).")
+@click.option("--currency", default="CHF", show_default=True,
+              type=click.Choice(["CHF", "EUR", "USD", "GBP"]))
+@click.option("--refresh", is_flag=True, help="Reprice the basket's records first (1 s each).")
+@click.pass_context
+def discogs_budget(ctx: click.Context, amount: float, shipping: float, currency: str,
+                   refresh: bool) -> None:
+    """Best basket for AMOUNT: most played songs per franc, an album counts once."""
+    ctx.exit(discogs.budget(ctx.obj["config"], amount, shipping, currency, refresh))
+
+
 @discogs_group.command("owned")
 @dry_run_option
 @click.pass_context

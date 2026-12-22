@@ -173,6 +173,33 @@ def cheapest(prices: list[Price], n: int) -> list[Price]:
     return sorted(for_sale, key=lambda p: p.lowest_price)[:n]
 
 
+@dataclass(frozen=True)
+class Offer:
+    release_id: int
+    cost: float  # in the budget currency, shipping included
+    songs: frozenset[int]
+
+
+def basket(offers: list[Offer], plays: dict[int, int], budget: float) -> list[Offer]:
+    """Greedy pick: the record bringing the most plays per franc first, among the songs not
+    covered yet, so an album counts once. Unplayed songs count 1."""
+    chosen, covered, left = [], set(), budget
+    offers = sorted(offers, key=lambda o: (o.cost, o.release_id))  # cheapest wins ties
+    while True:
+        best, best_value = None, 0.0
+        for o in offers:
+            new = o.songs - covered
+            if o.cost <= left and new:
+                value = sum(plays[s] + 1 for s in new) / max(o.cost, 0.01)
+                if value > best_value:
+                    best, best_value = o, value
+        if best is None:
+            return chosen
+        chosen.append(best)
+        covered |= best.songs
+        left -= best.cost
+
+
 # --------------------------------------------------------------------------- #
 # Steps
 # --------------------------------------------------------------------------- #
@@ -417,16 +444,19 @@ def _want_note(cands: list[db.DiscogsCandidate]) -> str:
     return WANT_NOTE_PREFIX + ",".join(str(c.match.song_id) for c in cands)
 
 
+def _open_candidates():
+    """Candidate pressings of the songs not owned yet."""
+    owned = db.DiscogsCandidate.select(db.DiscogsCandidate.match).where(
+        db.DiscogsCandidate.owned_at.is_null(False))
+    return db.DiscogsCandidate.select().join(db.DiscogsMatch).where(
+        db.DiscogsCandidate.owned_at.is_null() & db.DiscogsCandidate.match.not_in(owned))
+
+
 def want(config: dict, dry_run: bool) -> int:
     """Add the candidates of songs not owned yet to the wantlist."""
     client = client_from_config(config)
     user = client.get("/oauth/identity")["username"]
-    owned = db.DiscogsCandidate.select(db.DiscogsCandidate.match).where(
-        db.DiscogsCandidate.owned_at.is_null(False))
-    todo = list(db.DiscogsCandidate.select().join(db.DiscogsMatch).where(
-        db.DiscogsCandidate.wantlist_added_at.is_null()
-        & db.DiscogsCandidate.owned_at.is_null()
-        & db.DiscogsCandidate.match.not_in(owned)))
+    todo = list(_open_candidates().where(db.DiscogsCandidate.wantlist_added_at.is_null()))
     by_release: dict[int, list[db.DiscogsCandidate]] = {}
     for c in todo:  # an album wanted for several songs is added once
         by_release.setdefault(c.release_id, []).append(c)
@@ -481,4 +511,57 @@ def owned(config: dict, dry_run: bool) -> int:
             removed += 1
     logger.info("%d song(s) newly owned, %d want(s) %sremoved", bought, removed,
                 "would be " if dry_run else "")
+    return 0
+
+
+def eur_rate(client: DiscogsClient, release_id: int, currency: str) -> float:
+    """EUR -> currency, as Discogs converts it (stored prices are in EUR)."""
+    if currency == "EUR":
+        return 1.0
+    eur, other = ((client.get(f"/marketplace/stats/{release_id}", curr_abbr=c)
+                   .get("lowest_price") or {}).get("value") for c in ("EUR", currency))
+    if not eur or not other:
+        raise RuntimeError(f"Discogs gave no {currency} price for release {release_id}")
+    return other / eur
+
+
+def budget(config: dict, amount: float, shipping: float, currency: str, refresh: bool) -> int:
+    """Best basket for a budget, from the stored prices (lowest listing, any condition)."""
+    client = client_from_config(config)
+    refreshed: set[int] = set()
+    rate = None
+    while True:
+        cands = list(_open_candidates().where(db.DiscogsCandidate.num_for_sale > 0,
+                                              db.DiscogsCandidate.lowest_price.is_null(False)))
+        if not cands:
+            logger.info("No pressing for sale among the songs not owned: run discogs match")
+            return 0
+        if rate is None:  # the dearest record rounds least
+            rate = eur_rate(client, max(cands, key=lambda c: c.lowest_price).release_id, currency)
+        songs: dict[int, set[int]] = {}
+        price: dict[int, float] = {}
+        plays: dict[int, int] = {}
+        for c in cands:
+            songs.setdefault(c.release_id, set()).add(c.match.song_id)
+            price[c.release_id] = c.lowest_price
+            plays[c.match.song_id] = c.match.song.play_count
+        offers = [Offer(r, price[r] * rate + shipping, frozenset(ids)) for r, ids in songs.items()]
+        chosen = basket(offers, plays, amount)
+        stale = [o.release_id for o in chosen if o.release_id not in refreshed]
+        if not refresh or not stale:
+            break
+        logger.info("Repricing %d record(s) of the basket", len(stale))
+        for p in release_prices(client, stale):
+            (db.DiscogsCandidate.update(num_for_sale=p.num_for_sale, lowest_price=p.lowest_price)
+             .where(db.DiscogsCandidate.release_id == p.release_id).execute())
+        refreshed |= set(stale)
+    titles = {c.match.song_id: c.match.song.title for c in cands}
+    for o in chosen:
+        logger.info("%7.2f %s  %s  https://www.discogs.com/sell/release/%d", o.cost, currency,
+                    ", ".join(titles[s] for s in sorted(o.songs)), o.release_id)
+    total = sum(o.cost for o in chosen)
+    covered = len(set().union(*(o.songs for o in chosen))) if chosen else 0
+    logger.info("%d record(s), %d song(s) for %.2f of %.2f %s (shipping %.2f per record "
+                "estimated, prices %s)", len(chosen), covered, total, amount, currency, shipping,
+                "just refreshed" if refresh else "from the last discogs match")
     return 0
