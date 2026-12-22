@@ -96,3 +96,18 @@ def test_valid_keep_priority_and_playlists(tmp_path, lib):
     }
     config = cfg.load_config(write(tmp_path, data))
     assert config["sync"]["keep_priority"] == ["old"] and len(config["sync"]["playlists"]) == 2
+
+
+def test_save_settings_keeps_comments(tmp_path):
+    from music_daemon.config import save_settings
+    path = tmp_path / "config.yaml"
+    (tmp_path / "lib").mkdir()
+    path.write_text(f"# my DJ setup\nlibrary:\n  path: {tmp_path / 'lib'}  # the USB key copy\n"
+                    "discogs:\n  max_candidates: 4  # cheapest ones\n", encoding="utf-8")
+    config = save_settings(str(path), {"discogs.max_candidates": 2, "discogs.playlists": ["House"]})
+    text = path.read_text(encoding="utf-8")
+    assert "# my DJ setup" in text and "# the USB key copy" in text and "# cheapest ones" in text
+    assert config["discogs"]["max_candidates"] == 2 and config["discogs"]["playlists"] == ["House"]
+    with pytest.raises(ValueError):
+        save_settings(str(path), {"discogs.max_candidates": 0})
+    assert path.read_text(encoding="utf-8") == text  # refused: untouched

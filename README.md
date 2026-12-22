@@ -72,9 +72,8 @@ YouTube is always called as a guest: no account, no cookies (the config refuses 
 | `mdm sync yt [URL...]` | Download what the YouTube playlists miss, write one m3u8 each |
 | `mdm sync rekordbox` | Write `_playlists/rekordbox_yt.xml` for a Rekordbox import |
 | `mdm import-rekordbox` | Fill the songs table (play counts, ratings) from the Rekordbox XML |
-| `mdm review` | Link tracks YouTube will not give to local files, one by one |
 | `mdm stats` / `mdm todo` | What the database knows / what is left to do by hand |
-| `mdm web` | Local page (127.0.0.1): collection stats, Discogs review; `dg web` opens it on the review |
+| `mdm web` | Local page (127.0.0.1): collection stats, YouTube and Discogs reviews, settings; `dg web` opens it on the Discogs review |
 
 Every command that moves or writes has `--dry-run`. Moves are journaled; a file Rekordbox
 references is never moved or renamed.

@@ -13,6 +13,7 @@ dependencies = [
     "pyyaml>=6.0",
     "peewee>=3.17",
     "keyring>=25.0",
+    "ruamel.yaml>=0.18",
 ]
 
 [project.optional-dependencies]

@@ -108,3 +108,40 @@ def test_token_is_checked_stored_and_never_returned(lib, make_config, monkeypatc
     assert "good" not in json.dumps(api.handle("GET", "/api/settings")[1])
     assert api.handle("POST", "/api/settings/token", b'{"remove": true}') == (200, {"token": None})
     assert fake_keychain == {}
+
+
+def test_yt_review_api(tmp_path, youtube):
+    from click.testing import CliRunner
+
+    from music_daemon import cli, db
+    from music_daemon.config import load_config
+    from music_daemon.modules import downloader as dl
+    from tests.conftest import U, W, make_wav
+    from tests.test_cli import write_config
+
+    lib = tmp_path / "lib"
+    make_wav(lib / "old" / "Midnight Express.wav", 8000)
+    youtube.entries = [dl.Entry(U, "Midnight Expresss", "chanU"), dl.Entry(W, "Midnight Express (Dub)", "chanW")]
+    cfg = write_config(tmp_path / "c.yaml", lib)
+    assert CliRunner().invoke(cli.main, ["--config", str(cfg), "sync", "yt"]).exit_code == 0
+    db.close_db()
+    db.init_db(lib / db.DB_NAME)
+    api = server.Api(load_config(str(cfg)))
+
+    status, queue = api.handle("GET", "/api/yt/queue")
+    assert status == 200 and [t["id"] for t in queue] == [W, U]  # sorted by title: the Dub first
+    assert api.handle("POST", f"/api/yt/choose/{U}", b'{"pick": 1}')[0] == 400  # options not shown yet
+    status, options = api.handle("GET", f"/api/yt/options/{W}")
+    assert status == 200 and options[0]["path"] == "old/Midnight Express.wav" and options[0]["other_variant"]
+    assert api.handle("POST", f"/api/yt/choose/{W}", b'{"none": true}') == (200, {"done": "none"})
+    assert len(api.handle("GET", f"/api/yt/options/{U}")[1]) == 1
+    assert api.handle("POST", f"/api/yt/choose/{U}", b'{"pick": 9}')[0] == 400
+    assert api.handle("POST", f"/api/yt/choose/{U}", b'{"pick": true}')[0] == 400
+    assert api.handle("POST", f"/api/yt/choose/{U}", b'{"pick": 1}')[1]["done"] == "linked"
+    assert api.handle("POST", "/api/yt/choose/nope", b'{"none": true}')[0] == 400
+
+    assert api.handle("GET", "/api/yt/queue") == (200, [])
+    assert [t["id"] for t in api.handle("GET", "/api/yt/queue/all")[1]] == [W]
+    rows = dict(db.database.execute_sql("SELECT video_id, origin FROM tracks").fetchall())
+    db.close_db()
+    assert rows == {U: "review", W: None}

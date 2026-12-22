@@ -7,10 +7,12 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from music_daemon import db
+from peewee import DoesNotExist
+
 from music_daemon.modules import stats
 from music_daemon.web.discogs_review import DiscogsReview
 from music_daemon.web.settings import Settings
+from music_daemon.web.yt_review import YtReview
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +38,7 @@ class Api:
         self.config = config
         self.discogs = DiscogsReview(config)
         self.settings = Settings(config, on_token_change=self.discogs.forget_client)
+        self.yt = YtReview(config)
 
     def handle(self, method: str, path: str, body: bytes = b"") -> tuple[int, dict | list]:
         """(HTTP status, JSON payload) for an API call."""
@@ -48,9 +51,11 @@ class Api:
                 return 200, stats.collection_stats(Path(self.config["library"]["path"]))
             if parts[:2] == ["api", "discogs"]:
                 return self.discogs.handle(method, parts[2:], data)
+            if parts[:2] == ["api", "yt"]:
+                return self.yt.handle(method, parts[2:], data)
             if parts[:2] == ["api", "settings"]:
                 return self.settings.handle(method, parts[2:], data)
-        except (ValueError, db.DiscogsMatch.DoesNotExist) as exc:  # bad id, JSON, choice, no token
+        except (ValueError, DoesNotExist) as exc:  # bad id, JSON, choice, no token
             return 400, {"error": str(exc)}
         except RuntimeError as exc:  # Discogs unreachable after retries
             logger.error("%s", exc)

@@ -60,26 +60,3 @@ def test_prune_refusal_exit_code(tmp_path, youtube):
     assert not (lib / "x" / f"Song [{N}].wav").exists()
     assert invoke(cfg, "undo-prune").exit_code == 0
     assert (lib / "x" / f"Song [{N}].wav").exists()
-
-
-def test_review_session(tmp_path, youtube):
-    lib = tmp_path / "lib"
-    make_wav(lib / "old" / "Midnight Express.wav", 8000)
-    youtube.entries = [dl.Entry(U, "Midnight Expresss", "chanU"), dl.Entry(W, "Midnight Express (Dub)", "chanW")]
-    cfg = write_config(tmp_path / "c.yaml", lib)
-    assert invoke(cfg, "sync", "yt").exit_code == 0
-
-    result = CliRunner().invoke(cli.main, ["--config", str(cfg), "review"], input="9\nn\n1\n")  # sorted by title: the Dub first
-    db.close_db()
-    assert result.exit_code == 0, result.output
-    assert "Midnight Express.wav" in result.output and "(other variant)" in result.output  # for the Dub
-    assert "1 linked, 1 without local copy" in result.output
-    assert "Nothing to review" in invoke(cfg, "review").output
-    again = CliRunner().invoke(cli.main, ["--config", str(cfg), "review", "--all"], input="q\n")
-    db.close_db()
-    assert "Midnight Express (Dub)" in again.output and "Midnight Expresss" not in again.output
-    db.init_db(lib / db.DB_NAME)
-    rows = dict(db.database.execute_sql("SELECT video_id, origin FROM tracks").fetchall())
-    db.close_db()
-    assert rows == {U: "review", W: None}
-

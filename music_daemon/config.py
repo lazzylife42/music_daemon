@@ -4,6 +4,7 @@ import logging
 import os
 
 import yaml
+from ruamel.yaml import YAML, CommentedMap
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +158,8 @@ def _check(raw, path: str) -> dict:
 
 def save_settings(path: str, changes: dict) -> dict:
     """Apply {"section.key": value} to the YAML file, only if the result is valid. The file is
-    replaced in one step (no half written config). Returns the new loaded config."""
+    replaced in one step (no half written config), its comments and order kept. Returns the new
+    loaded config."""
     unknown = set(changes) - set(SETTINGS)
     if unknown:
         raise ValueError(f"Not a setting: {', '.join(sorted(unknown))}")
@@ -169,9 +171,19 @@ def save_settings(path: str, changes: dict) -> dict:
             raw[section] = {}
         raw[section][key] = value
     config = _check(copy.deepcopy(raw), path)
+    # valid: write the same changes through ruamel, which keeps the comments of the file
+    rt = YAML()
+    rt.width = 4096  # no line folding of long paths or URLs
+    with open(path, encoding="utf-8") as f:
+        doc = rt.load(f) or CommentedMap()
+    for dotted, value in changes.items():
+        section, key = dotted.split(".")
+        if not isinstance(doc.get(section), dict):
+            doc[section] = CommentedMap()
+        doc[section][key] = value
     tmp = f"{path}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        yaml.safe_dump(raw, f, allow_unicode=True, sort_keys=False)
+        rt.dump(doc, f)
     os.replace(tmp, path)
     logger.info("Config saved: %s", ", ".join(sorted(changes)))
     return config

@@ -151,47 +151,6 @@ def todo() -> None:
     print_todo()
 
 
-@main.command()
-@click.option("--all", "include_answered", is_flag=True, help="Ask again for tracks answered 'none'.")
-@click.pass_context
-def review(ctx: click.Context, include_answered: bool) -> None:
-    """Match tracks YouTube will not give us with local files, one by one."""
-    tracks = downloader.to_review(include_answered)
-    if not tracks:
-        click.echo("Nothing to review")
-        return
-    index, _files = scanner.build_index(ctx.obj["config"], frozenset())
-    library = Path(ctx.obj["config"]["library"]["path"])
-    linked = answered = 0
-    for n, t in enumerate(tracks, start=1):
-        artist = re.sub(r"\s*-\s*Topic$", "", t.uploader or "")
-        title = t.title if t.title and t.title != t.video_id else ""
-        length = f"  {t.duration // 60}:{t.duration % 60:02d}" if t.duration else ""
-        click.echo(f"\n[{n}/{len(tracks)}] {artist + ' - ' if artist else ''}{title or t.video_id}{length}"
-                   f"  https://www.youtube.com/watch?v={t.video_id}")
-        found = index.candidates(title, artist) if title else []
-        for i, (score, f, other_variant) in enumerate(found, start=1):
-            seconds = int(f.duration)
-            mark = "  (other variant)" if other_variant else ""
-            click.echo(f"  {i}. {f.path.relative_to(library)}  {seconds // 60}:{seconds % 60:02d}  "
-                       f"{f.bitrate // 1000} kb/s  {score:.0%}{mark}")
-        if not found:
-            click.echo("  no local file with a close title")
-        choices = [str(i) for i in range(1, len(found) + 1)] + ["n", "s", "q"]
-        answer = click.prompt("  number = this file, n = none, s = skip, q = quit",
-                              type=click.Choice(choices), show_choices=False)
-        if answer == "q":
-            break
-        if answer == "n":
-            downloader.mark_no_local_copy(t.video_id)
-            answered += 1
-        elif answer != "s":
-            downloader.link_reviewed(t.video_id, found[int(answer) - 1][1])
-            linked += 1
-    click.echo(f"\n{linked} linked, {answered} without local copy"
-               + ("" if not linked else " (m3u8 updated on the next sync yt)"))
-
-
 @main.group("discogs")
 def discogs_group() -> None:
     """Vinyl pressings of the songs in discogs.playlists (token from DISCOGS_TOKEN)."""
@@ -326,4 +285,4 @@ def print_todo() -> None:
                    + ", ".join(r["title"] or r["video_id"] for r in retry))
     pending = len(downloader.to_review())
     if pending:
-        click.echo(f"{pending} track(s) not reviewed yet: review may find them in the library")
+        click.echo(f"{pending} track(s) not reviewed yet: mdm web > REVIEW/YT may find them in the library")

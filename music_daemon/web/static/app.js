@@ -200,6 +200,112 @@ async function loadDiscogs() {
   showSong();  // not awaited: the options search reports its own errors
 }
 
+// ------------------------------------------------------------ YouTube review
+const yt = {queue: [], pos: 0, options: [], busy: false, pending: new Map()};
+const ytBody = document.getElementById("yt-body");
+const ytAll = document.getElementById("yt-all");
+
+const clock = s => s == null ? "?:??" : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+function ytOptions(item) {  // asked once per track, the next one prefetched
+  if (!yt.pending.has(item.id)) {
+    yt.pending.set(item.id, api(`/api/yt/options/${item.id}`)
+      .catch(e => { yt.pending.delete(item.id); throw e; }));
+  }
+  return yt.pending.get(item.id);
+}
+
+function candidate(c) {
+  return el("li", {},
+    el("button", {type: "button", onclick: () => ytChoose({pick: c.n})},
+      el("span", {className: "key" + (c.n > 9 ? " none" : ""), "aria-hidden": "true"}, c.n > 9 ? "" : String(c.n)),
+      el("span", {className: "t"}, c.path.replaceAll("/", "/\u200b")),  // may break after a slash
+      el("span", {className: "s"}, `${clock(c.duration)} · ${c.kbps} kb/s · ressemblance ${Math.round(c.score * 100)} %`
+        + (c.other_variant ? " · AUTRE VERSION (remix, dub, edit…)" : ""))));
+}
+
+async function showTrack() {
+  const {queue, pos} = yt;
+  if (pos >= queue.length) {
+    ytBody.replaceChildren(el("p", {className: "empty"}, queue.length
+      ? "Fin de la liste. Les morceaux liés passent dans les m3u8 au prochain sync yt."
+      : "Rien à revoir."));
+    return;
+  }
+  const item = queue[pos];
+  const head = [
+    el("p", {className: "progress"}, `${String(pos + 1).padStart(3, "0")} / ${queue.length}`),
+    el("p", {className: "song"}, item.title
+      ? `${item.artist ? item.artist + " – " : ""}${item.title}` : `Titre inconnu (${item.id})`),
+    el("p", {className: "why"},
+      item.status === "unavailable" ? "Plus disponible sur YouTube" : "Téléchargement en échec",
+      item.reason ? ` : ${item.reason}. ` : ". ",
+      item.title ? "" : "YouTube l'a retirée avant qu'on lise son titre : regarde la playlist ou ton historique. ",
+      item.answered ? "Déjà répondu « aucune copie ». " : "",
+      item.duration ? `Durée ${clock(item.duration)} · ` : "",
+      el("a", {href: item.url, target: "_blank", rel: "noopener"}, "ouvrir sur YouTube ↗")),
+  ];
+  ytBody.replaceChildren(...head, el("p", {className: "empty"}, item.title ? "recherche dans la bibliothèque…" : ""));
+  yt.options = [];
+  try { yt.options = await ytOptions(item); }
+  catch (e) { say(`erreur : ${e.message}`, "error"); }
+  if (yt.queue[yt.pos] !== item) return;  // moved on meanwhile
+  if (queue[pos + 1]) ytOptions(queue[pos + 1]).catch(() => {});
+  ytBody.replaceChildren(...head,
+    yt.options.length ? el("ol", {className: "cands", "aria-label": "Fichiers locaux proches"},
+                           ...yt.options.map(candidate))
+      : el("p", {className: "empty"}, item.title ? "Aucun fichier au titre proche dans la bibliothèque."
+                                                : "Sans titre, rien à chercher : n si tu ne l'as pas, s sinon."),
+    el("div", {className: "actions"},
+      el("button", {className: "act", type: "button", onclick: () => ytChoose({none: true})},
+        "AUCUNE COPIE LOCALE (n)"),
+      el("button", {className: "act", type: "button", onclick: ytSkip}, "PASSER (s)")));
+}
+
+async function ytChoose(body) {
+  if (yt.busy || yt.pos >= yt.queue.length) return;
+  yt.busy = true;
+  const item = yt.queue[yt.pos];
+  try {
+    await api(`/api/yt/choose/${item.id}`, body);
+    const name = item.title || item.id;
+    say(body.none ? `${name} : aucune copie, reste dans mdm todo.`
+      : `${name} : lié (m3u8 mis à jour au prochain sync yt).`, "ok");
+    yt.queue.splice(yt.pos, 1);
+    showTrack();
+  } catch (e) {
+    say(`erreur : ${e.message}`, "error");
+  } finally {
+    yt.busy = false;
+  }
+}
+
+function ytSkip() {
+  yt.pos += 1;
+  say("");
+  showTrack();
+}
+
+document.addEventListener("keydown", e => {
+  if (document.getElementById("yt").hidden) return;
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+  if (/^[1-9]$/.test(e.key) && Number(e.key) <= yt.options.length) ytChoose({pick: Number(e.key)});
+  else if (e.key === "n") ytChoose({none: true});
+  else if (e.key === "s") ytSkip();
+  else return;
+  e.preventDefault();
+});
+
+async function loadYt() {
+  yt.queue = await api(ytAll.checked ? "/api/yt/queue/all" : "/api/yt/queue");
+  yt.pos = 0;
+  yt.pending.clear();
+  showTrack();  // not awaited: the library search reports its own errors
+}
+
+ytAll.addEventListener("change", () => loadYt().catch(e => say(`erreur : ${e.message}`, "error")));
+
 // ------------------------------------------------------------ settings
 const form = document.getElementById("settings-form");
 const tokenForm = document.getElementById("token-form");
@@ -315,6 +421,7 @@ removeButton.addEventListener("blur", () => {
 
 const loaders = {
   collection: async () => renderCollection(await api("/api/stats")),
+  yt: loadYt,
   discogs: loadDiscogs,
   settings: loadSettings,
 };
